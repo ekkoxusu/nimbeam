@@ -1,8 +1,11 @@
+pub const GO_VARIABLE: &str = "OPENCODE_API_KEY";
 pub const DEEPSEEK_VARIABLE: &str = "DEEPSEEK_API_KEY";
 
 /// The login environment lasts for this launch. A store read serves one pass of the window loop.
 #[derive(Default)]
-pub struct DeepSeekKey {
+pub struct AgentKey {
+    /// Remember presence after the secret is wiped at the end of the frame.
+    pub saved: bool,
     pub environment: Vec<u8>,
     pub stored: Vec<u8>,
     pub ready: bool,
@@ -26,7 +29,43 @@ impl Drop for Secret {
     }
 }
 
-impl DeepSeekKey {
+impl crate::Usage {
+    pub fn key_ready(&mut self, agent: crate::Agent, wake: &Wake) -> bool {
+        let key = match agent {
+            crate::Agent::DeepSeek => &mut self.deepseek,
+            crate::Agent::OpenCode => &mut self.go_key,
+            _ => return true,
+        };
+        let wanted = key.wanted;
+        let ready = key.available();
+        if !ready && !wanted {
+            wake.request();
+        }
+        ready
+    }
+
+    pub fn show_usage(&self, agent: crate::Agent) -> bool {
+        match agent {
+            crate::Agent::DeepSeek => self.deepseek.configured(),
+            crate::Agent::OpenCode => self.go_key.configured(),
+            _ => true,
+        }
+    }
+}
+
+impl AgentKey {
+    pub fn configured(&self) -> bool {
+        self.saved || valid_token(self.value())
+    }
+
+    pub fn received(&mut self, bytes: &mut Vec<u8>) {
+        self.finish();
+        self.saved = !bytes.is_empty();
+        self.stored = std::mem::take(bytes);
+        self.wanted = false;
+        self.ready = true;
+    }
+
     pub fn finish(&mut self) {
         wipe(&mut self.stored);
         self.stored.clear();
@@ -49,7 +88,7 @@ impl DeepSeekKey {
     }
 }
 
-impl Drop for DeepSeekKey {
+impl Drop for AgentKey {
     fn drop(&mut self) {
         self.finish();
         wipe(&mut self.environment);
@@ -64,12 +103,17 @@ pub fn valid_token(token: &[u8]) -> bool {
             .all(|b| b.is_ascii_graphic() && !matches!(b, b'"' | b'\\'))
 }
 
-pub(super) fn start_deepseek(mut cmd: Command, token: &[u8], wake: &Wake) -> io::Result<Process> {
-    if !valid_token(token) {
+pub(super) fn start_with_key(
+    mut cmd: Command,
+    variable: &'static str,
+    token: &[u8],
+    wake: &Wake,
+) -> io::Result<Process> {
+    if !std::path::Path::new(cmd.get_program()).is_absolute() || !valid_token(token) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     cmd.env(
-        DEEPSEEK_VARIABLE,
+        variable,
         std::str::from_utf8(token).map_err(|_| io::ErrorKind::InvalidInput)?,
     );
     Process::spawn(

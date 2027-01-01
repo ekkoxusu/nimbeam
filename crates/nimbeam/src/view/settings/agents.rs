@@ -43,7 +43,10 @@ pub(super) fn agents_rows(ui: &mut Ui<'_>, s: &State, look: &Look) {
         });
     let mut names = Vec::new();
     for a in missing {
-        if a == Agent::DeepSeek || s.settings.uses(a) || s.settings.several(a) {
+        if matches!(a, Agent::DeepSeek | Agent::OpenCode)
+            || s.settings.uses(a)
+            || s.settings.several(a)
+        {
             agent_row(ui, s, look, a, false);
         } else {
             names.push(a.label());
@@ -71,7 +74,7 @@ fn agent_row(ui: &mut Ui<'_>, s: &State, look: &Look, a: Agent, here: bool) {
     let signed = members
         .first()
         .and_then(|m| s.stage.signed.get(&m.key()).copied());
-    let more = a == Agent::DeepSeek
+    let more = matches!(a, Agent::DeepSeek | Agent::OpenCode)
         || members.len() > 1
         || (here && (!a.profile().account_var.is_empty() || signed != Some(true)));
     let open = s.popup == Some(a);
@@ -127,6 +130,8 @@ fn agent_row(ui: &mut Ui<'_>, s: &State, look: &Look, a: Agent, here: bool) {
                     {
                         sign_state(ui, look, Some(false));
                     }
+                } else if !here && a == Agent::OpenCode {
+                    caption(ui, look, t!("Go API key"), 12., Face::Regular, SOFT);
                 } else if here {
                     sign_state(ui, look, signed);
                 }
@@ -170,7 +175,7 @@ fn sign_state(ui: &mut Ui<'_>, look: &Look, signed: Option<bool>) {
 
 fn manage_accounts(ui: &mut Ui<'_>, s: &State, look: &Look, a: Agent, at: Rect) {
     let multiple = !a.profile().account_var.is_empty();
-    let width = if multiple || a == Agent::DeepSeek {
+    let width = if multiple || matches!(a, Agent::DeepSeek | Agent::OpenCode) {
         368.
     } else {
         260.
@@ -181,8 +186,8 @@ fn manage_accounts(ui: &mut Ui<'_>, s: &State, look: &Look, a: Agent, at: Rect) 
         for m in s.settings.members(a) {
             account_row(ui, s, look, m, several);
         }
-        if a == Agent::DeepSeek {
-            key_row(ui, s, look);
+        if matches!(a, Agent::DeepSeek | Agent::OpenCode) {
+            key_row(ui, s, look, a == Agent::OpenCode);
         }
         if multiple && s.usable(a) {
             menu_rule(ui, look);
@@ -290,8 +295,20 @@ fn key_target(s: &State) -> &'static str {
     }
 }
 
-fn key_row(ui: &mut Ui<'_>, s: &State, look: &Look) {
-    let ready = s.keys.status != KeyStatus::Unknown && !s.keys.busy;
+fn key_row(ui: &mut Ui<'_>, s: &State, look: &Look, go: bool) {
+    let (keys, environment) = if go {
+        (&s.meters.go_key, &s.stage.usage.go_key.environment)
+    } else {
+        (&s.keys, &s.stage.usage.deepseek.environment)
+    };
+    let message = |action| {
+        if go {
+            Msg::Meter(MeterMsg::OpenCodeKey(action))
+        } else {
+            Msg::Keys(action)
+        }
+    };
+    let ready = keys.status != KeyStatus::Unknown && !keys.busy;
     ui.row()
         .w_fill()
         .h(MENU_H)
@@ -300,37 +317,44 @@ fn key_row(ui: &mut Ui<'_>, s: &State, look: &Look) {
         .px(8)
         .children(|ui| {
             menu_mark(ui, look, "key", SOFT);
-            caption(ui, look, t!("API key"), 13., Face::Regular, INK);
+            caption(
+                ui,
+                look,
+                if go { t!("Go API key") } else { t!("API key") },
+                13.,
+                Face::Regular,
+                INK,
+            );
             if !ready {
                 ui.row().w_fill().h(1).children(|_| {});
                 caption(ui, look, t!("Checking…"), 12., Face::Regular, SOFT);
-            } else if s.keys.status == KeyStatus::Unavailable {
+            } else if keys.status == KeyStatus::Unavailable {
                 ui.row().w_fill().h(1).children(|_| {});
-                let source = if s.stage.usage.deepseek.environment.is_empty() {
+                let source = if environment.is_empty() {
                     t!("Unavailable")
                 } else {
                     t!("From the environment")
                 };
                 caption(ui, look, source, 12., Face::Regular, SOFT);
-            } else if s.keys.confirming {
+            } else if keys.confirming {
                 ui.row().w_fill().h(1).children(|_| {});
                 caption(ui, look, t!("Delete?"), 12., Face::Regular, INK);
                 let cancel = chip(ui, look, t!("Cancel"), |_| {});
                 claim(ui, s, &cancel, Focus::Menu("cancel"));
-                on(s, cancel, || Msg::Keys(KeyMsg::Cancel));
+                on(s, cancel, || message(KeyMsg::Cancel));
                 if cancel.focused() && pressed(ui, s, "menu_next") {
                     s.send(Msg::MoveFocus(Focus::Menu("delete")));
                 }
                 let del = main_button(ui, look, t!("Delete"), FAULT);
                 claim(ui, s, &del, Focus::Menu("delete"));
-                on_single(s, del, || Msg::Keys(KeyMsg::Delete));
-            } else if s.keys.status == KeyStatus::Stored {
+                on_single(s, del, || message(KeyMsg::Delete));
+            } else if keys.status == KeyStatus::Stored {
                 ui.row().w_fill().h(1).children(|_| {});
                 caption(ui, look, key_place(), 12., Face::Regular, SOFT);
                 let rem = icon_button(ui, look, "trash", t!("Delete API key"));
                 claim(ui, s, &rem, Focus::Menu("remove"));
-                on(s, rem, || Msg::Keys(KeyMsg::Ask));
-            } else if !s.keys.editing && !s.stage.usage.deepseek.environment.is_empty() {
+                on(s, rem, || message(KeyMsg::Ask));
+            } else if !keys.editing && !environment.is_empty() {
                 ui.row().w_fill().h(1).children(|_| {});
                 caption(
                     ui,
@@ -342,18 +366,23 @@ fn key_row(ui: &mut Ui<'_>, s: &State, look: &Look) {
                 );
                 let edit = icon_button(ui, look, "pencil", t!("Add API key"));
                 claim(ui, s, &edit, Focus::Menu("edit"));
-                on(s, edit, || Msg::Keys(KeyMsg::Edit));
+                on(s, edit, || message(KeyMsg::Edit));
             } else {
-                key_field(ui, s, look);
+                key_field(ui, s, look, keys.input_len(), message);
                 let save = chip(ui, look, t!("Save"), |_| {});
                 claim(ui, s, &save, Focus::Menu("save"));
-                on(s, save, || Msg::Keys(KeyMsg::Save));
+                on(s, save, || message(KeyMsg::Save));
             }
         });
 }
 
-fn key_field(ui: &mut Ui<'_>, s: &State, look: &Look) {
-    let length = s.keys.input_len();
+fn key_field(
+    ui: &mut Ui<'_>,
+    s: &State,
+    look: &Look,
+    length: usize,
+    message: impl Fn(KeyMsg) -> Msg,
+) {
     let font = look.font(12., Face::Regular, false);
     let metrics = ui.font_system().metrics(font);
     let ink_color = look.color(INK);
@@ -383,16 +412,16 @@ fn key_field(ui: &mut Ui<'_>, s: &State, look: &Look) {
     claim(ui, s, &r, Focus::Menu("field"));
     if let Some(ime) = ui.ime_on(&r) {
         if ime.pasted() {
-            s.send(Msg::Keys(KeyMsg::Paste));
+            s.send(message(KeyMsg::Paste));
         } else if !ime.text().is_empty() {
-            s.send(Msg::Keys(KeyMsg::Type(ime.text().as_bytes().to_vec())));
+            s.send(message(KeyMsg::Type(ime.text().as_bytes().to_vec())));
         }
     }
     if ui.key_pressed_on(&r, Key::Enter) {
-        s.send(Msg::Keys(KeyMsg::Save));
+        s.send(message(KeyMsg::Save));
     }
     if ui.key_pressed_on(&r, Key::Backspace) {
-        s.send(Msg::Keys(KeyMsg::Backspace));
+        s.send(message(KeyMsg::Backspace));
     }
     if r.focused() && (pressed(ui, s, "menu_next") || pressed(ui, s, "menu_previous")) {
         s.send(Msg::MoveFocus(Focus::Menu("save")));

@@ -39,6 +39,8 @@ impl Drop for Folder {
 fn folder(name: &str) -> Folder {
     let path = std::env::temp_dir().join(format!("nimbeam-phone-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&path).unwrap();
+    // The harness asserts English labels regardless of the host system language.
+    std::fs::write(path.join("language.json"), r#"["",{}]"#).unwrap();
     Folder(path)
 }
 

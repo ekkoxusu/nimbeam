@@ -93,6 +93,7 @@ fn the_shell_environment_drops_the_outer_session_and_declares_utf8() {
         pair("ANTHROPIC_API_KEY", "sk-test"),
         pair("OPENAI_API_KEY", "sk-openai"),
         pair("DEEPSEEK_API_KEY", "sk-ds"),
+        pair("OPENCODE_API_KEY", "fixture-go"),
         pair("SSH_AUTH_SOCK", "/tmp/agent"),
     ]);
     let get = |key: &str| lookup(&env, key.as_bytes());
@@ -108,6 +109,7 @@ fn the_shell_environment_drops_the_outer_session_and_declares_utf8() {
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
         "DEEPSEEK_API_KEY",
+        "OPENCODE_API_KEY",
     ] {
         assert_eq!(get(gone), None, "{gone}");
     }

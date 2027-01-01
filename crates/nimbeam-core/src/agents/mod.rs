@@ -35,6 +35,7 @@ pub(crate) mod usage;
 mod usage_codex;
 pub(crate) mod usage_deepseek;
 mod usage_desktop;
+mod usage_opencode;
 pub(crate) mod usage_store;
 mod wire;
 pub(crate) mod workbuddy;
@@ -65,6 +66,7 @@ pub use usage::*;
 pub(crate) use usage_codex::*;
 pub use usage_deepseek::*;
 pub use usage_desktop::*;
+pub use usage_opencode::*;
 pub use usage_store::*;
 
 #[cfg(test)]

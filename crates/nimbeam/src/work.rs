@@ -1,9 +1,9 @@
 use crate::*;
 use nimbeam_core::{
-    Agent, Aspect, Errand, Login, Member, ModelSearch, Models, News, Player, Probe, Purpose,
-    SetupRun, Wake, ask_signed, conduct, configure_proxy, finish_saves, hang_up_all, installed,
-    list_models, no_models, on_saved, open_sign_in, poll_login, quit, remove_unused, sign_out,
-    timeline_dir, use_key_agent, with_path,
+    Aspect, Errand, Login, Member, ModelSearch, Models, News, Player, Probe, Purpose, SetupRun,
+    Wake, ask_signed, conduct, configure_proxy, finish_saves, hang_up_all, installed, list_models,
+    no_models, on_saved, open_sign_in, poll_login, quit, remove_unused, sign_out, timeline_dir,
+    use_key_agent, with_path,
 };
 use nimbeam_locale::t;
 use std::{
@@ -101,6 +101,7 @@ pub struct Work {
     watched: Option<Worker<WatchReply>>,
     cue_reads: CueReads,
     keys: Option<Worker<KeyWork>>,
+    go_worker: Option<Worker<KeyWork>>,
     settings: Option<Worker<SettingsResult>>,
     cleanup: Option<Worker<Cleaned>>,
     import: Option<Worker<ImportResult>>,
@@ -174,6 +175,7 @@ impl Work {
             watched: None,
             cue_reads: vec![],
             keys: None,
+            go_worker: Default::default(),
             settings: None,
             cleanup: None,
             import: None,
@@ -240,6 +242,7 @@ impl Work {
         let told = self.phones.tick(s, &self.dir, now, &self.notify);
         let told = earlier(told, self.remotes.tick(s, now, &self.notify));
         poll_keys(s, &mut self.keys, &self.notify);
+        poll_go_key(s, &mut self.go_worker, &self.notify);
         self.search_models(s, now);
         self.rankings(s);
         let mut due = earlier(self.play(s, now), told);
@@ -297,6 +300,7 @@ impl Work {
         });
         due = earlier(due, probed);
         s.stage.usage.deepseek.finish();
+        s.stage.usage.go_key.finish();
         with_path(path, || look(s, &mut self.scans, &self.notify));
         due = earlier(due, pull_work(s, &mut self.pulls, &self.notify, path, now));
         note_pulls(s);
@@ -388,6 +392,7 @@ impl Work {
     pub fn window(&mut self, s: &mut State, ui: &mut cpui::Ui<'_>) {
         use cpui::{FileDialog, FileDialogOutcome};
         paste_key(s, ui);
+        paste_go_key(s, ui);
         settings_work(s, &self.dir, &mut self.settings, ui, &self.notify);
         picture_work(s, &mut self.pictures, ui, &self.notify);
         file_work(s, &mut self.file, ui, &self.notify);
@@ -658,14 +663,9 @@ impl Work {
         }
         let mut next = find_models(s, done);
         while let Some(agent) = next {
-            let key = &mut s.stage.usage.deepseek;
-            let asked = key.wanted;
-            if agent == Agent::DeepSeek && !key.available() {
+            if !s.stage.usage.key_ready(agent, &self.wake) {
                 s.models.searching = false;
                 s.models.wanted = Some(agent);
-                if !asked {
-                    self.wake.request()
-                }
                 break;
             }
             let path = self.path.as_deref();
@@ -837,6 +837,7 @@ impl Work {
         self.config = None;
         s.keys.input.fill(0);
         s.stage.usage.deepseek.environment.fill(0);
+        s.stage.usage.go_key.environment.fill(0);
         self.models = None;
         self.remotes.save(s);
         self.login = None;

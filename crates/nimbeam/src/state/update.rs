@@ -515,6 +515,12 @@ impl State {
             }
             Look | Tick | ConfigChanged => {}
         }
+        if !self.go_key_popup()
+            && self.meters.go_key.input_len() > 0
+            && self.meters.go_key.action != Some(KeyAction::Save)
+        {
+            wipe(&mut self.meters.go_key.input);
+        }
         if !self.key_popup() && self.keys.status != KeyStatus::Unknown {
             self.keys.dismiss()
         }

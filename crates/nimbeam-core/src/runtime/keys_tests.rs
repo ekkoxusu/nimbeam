@@ -21,3 +21,74 @@ fn only_a_newly_created_codex_account_gets_keyring_storage() -> io::Result<()> {
     assert_eq!(fs::read_to_string(path)?, "existing");
     Ok(())
 }
+
+#[test]
+fn usage_keys_are_independent_and_survive_wiping_only_as_presence() {
+    use crate::{Agent, Usage, Wake};
+    let mut u = Usage::default();
+    let wake = Wake::new(std::sync::Arc::new(|| {}), 0);
+    assert!(!u.show_usage(Agent::OpenCode) && !u.show_usage(Agent::DeepSeek));
+    assert!(!u.key_ready(Agent::OpenCode, &wake));
+    assert!(u.go_key.wanted && !u.deepseek.wanted);
+    u.go_key.received(&mut b"fixture".to_vec());
+    assert!(u.key_ready(Agent::OpenCode, &wake));
+    u.go_key.finish();
+    assert!(u.go_key.value().is_empty());
+    assert!(u.show_usage(Agent::OpenCode) && !u.show_usage(Agent::DeepSeek));
+    u.go_key.received(&mut vec![]);
+    u.deepseek.environment = b"other-fixture".to_vec();
+    assert!(!u.show_usage(Agent::OpenCode) && u.show_usage(Agent::DeepSeek));
+    assert!(u.show_usage(Agent::Claude));
+}
+
+#[cfg(unix)]
+#[test]
+fn opencode_local_acp_receives_only_the_go_key_and_redacts_it() -> io::Result<()> {
+    use super::process::Message;
+    use crate::{Agent, Job, Usage, Wake, with_path};
+    use std::{
+        os::unix::fs::PermissionsExt,
+        time::{Duration, Instant},
+    };
+    let dir = TempDir::new()?;
+    let path = Path::new(&dir.0).join("opencode");
+    fs::write(
+        &path,
+        r#"#!/bin/sh
+[ "$#" = 1 ] && [ "$1" = acp ] || exit 2
+[ "$OPENCODE_API_KEY" = fixture-go ] && [ -z "$DEEPSEEK_API_KEY" ] || exit 3
+read -r request || exit 4
+printf '%s\n' "$OPENCODE_API_KEY"
+"#,
+    )?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    let mut u = Usage::default();
+    u.deepseek.received(&mut b"fixture-ds".to_vec());
+    u.go_key.received(&mut b"fixture-go".to_vec());
+    let wake = Wake::new(std::sync::Arc::new(|| {}), 0);
+    let mut job = Job {
+        folder: dir.0.clone(),
+        ..Job::default()
+    };
+    job.seat.agent = Agent::OpenCode;
+    let mut p = with_path(Some(&dir.0), || {
+        super::player::start(job, &u, &mut vec![], &wake)
+    })?;
+    u.go_key.finish();
+    let start = Instant::now();
+    let mut masked = false;
+    while start.elapsed() < Duration::from_secs(5) {
+        while let Some(msg) = p.child.receive() {
+            if let Message::Out(line) = msg {
+                masked = line.0.trim_ascii() == b"**********";
+            }
+        }
+        if p.child.exited && p.child.eof {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(p.child.code, Some(0));
+    assert!(masked);
+    Ok(())
+}

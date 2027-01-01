@@ -168,6 +168,12 @@ pub fn poll_login(
         {
             usage.deepseek.environment = key.into();
         }
+        if usage.go_key.environment.is_empty()
+            && let Some(key) = environment.login(crate::GO_VARIABLE)
+            && valid_token(key.as_bytes())
+        {
+            usage.go_key.environment = key.into();
+        }
     }
     None
 }

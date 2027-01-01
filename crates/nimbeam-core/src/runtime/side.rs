@@ -72,7 +72,7 @@ pub fn answer_sides(
         wake.request()
     }
     *running = rest;
-    let wanted = g.usage.deepseek.wanted;
+
     notes.retain(|&id, list| {
         let Some(i) = g.find(id) else { return false };
         if running.iter().any(|r| r.thread == id) {
@@ -81,7 +81,9 @@ pub fn answer_sides(
         let Some(k) = list.iter().position(|n| n.state == SideState::Waiting) else {
             return true;
         };
-        if g.threads[i].conductor == Agent::DeepSeek && !g.usage.deepseek.available() {
+        if !remote::is_remote(&g.threads[i].folder)
+            && !g.usage.key_ready(g.threads[i].conductor, wake)
+        {
             return true;
         }
         let prompt = request(&g.threads[i], &list[..k], &list[k].question);
@@ -103,9 +105,7 @@ pub fn answer_sides(
         }
         true
     });
-    if !wanted && g.usage.deepseek.wanted {
-        wake.request()
-    }
+
     running.iter().map(|r| r.run.until).min()
 }
 

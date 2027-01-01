@@ -378,6 +378,8 @@ pub fn launch() -> Result<(), cpui::Error> {
     let environment = unsafe { take_environment() }.unwrap_or_default();
     // SAFETY: No other thread has been started yet.
     unsafe { take_app_image() };
+    // SAFETY: The login shell and worker threads have not started yet.
+    let go_environment = unsafe { take_key_environment(GO_ACCOUNT) }.unwrap_or_default();
     nimbeam_core::start_language(&nimbeam_core::data_dir(), runtime::system_language());
     let folder = std::env::args().nth(1).filter(|a| !a.starts_with('-'));
     let folder = folder.map(|path| {
@@ -403,7 +405,8 @@ pub fn launch() -> Result<(), cpui::Error> {
         return show_message(mark!("Moving conversations…"), Some(moving));
     }
     let moved = moving.join().unwrap_or_default();
-    let (s, dir, file) = start(folder, environment, moved);
+    let (mut s, dir, file) = start(folder, environment, moved);
+    s.stage.usage.go_key.environment = go_environment;
     let mut app = Nimbeam::new(s, Some((dir, file)));
     app.s.own_corners = app.s.own_buttons;
     #[cfg(windows)]

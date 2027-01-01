@@ -16,11 +16,13 @@ pub struct Probe {
     pub(crate) billing: Billing,
     /// The saved reset to use before the limits are read.
     attempt: Option<Attempt>,
+    stats: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Poll {
     More,
+    Stats(u64, u64),
     Done(Box<Reading>),
     Failed,
 }
@@ -121,6 +123,7 @@ fn probe(
         bytes: Vec::new(),
         billing: Billing::Unknown,
         attempt: None,
+        stats: false,
     })
 }
 
@@ -220,7 +223,10 @@ impl Probe {
         if now_ns >= self.until_ns {
             return Poll::Failed;
         }
-        let capture = matches!(self.member.agent, Agent::Antigravity | Agent::DeepSeek);
+        let capture = matches!(
+            self.member.agent,
+            Agent::Antigravity | Agent::DeepSeek | Agent::OpenCode
+        );
         let mut used = 0;
         while let Some(msg) = self.child.receive() {
             match msg {
@@ -254,6 +260,10 @@ impl Probe {
         let text = std::str::from_utf8(&self.bytes).unwrap_or_default();
         let data = if self.member.agent == Agent::DeepSeek {
             deepseek_balance(text)
+        } else if self.stats {
+            return opencode_stats(text).map_or(Poll::Failed, |(n, cost)| Poll::Stats(n, cost));
+        } else if self.member.agent == Agent::OpenCode {
+            opencode_limits(text)
         } else {
             let file = home_dir().map(|home| home + "/.gemini/antigravity-cli/settings.json");
             let settings =
@@ -305,7 +315,6 @@ pub fn read_usage(
     now_ns: u64,
     wake: &Wake,
 ) -> Option<u64> {
-    let wanted = g.usage.deepseek.wanted;
     for seat in std::mem::take(&mut g.usage.logs) {
         read_deepseek(g, seat)
     }
@@ -316,6 +325,13 @@ pub fn read_usage(
         if result == Poll::More {
             busy.push(p.member);
             return true;
+        }
+        if p.stats {
+            g.usage.opencode_stats = match result {
+                Poll::Stats(n, cost) => Some((n, cost)),
+                _ => None,
+            };
+            return false;
         }
         if let Some(done) = &p.attempt {
             g.usage
@@ -368,27 +384,30 @@ pub fn read_usage(
             g.usage.request(m);
             continue;
         }
-        let started = if m.agent == Agent::DeepSeek {
-            if !g.usage.deepseek.available() {
-                g.usage.request(m);
+        if !g.usage.key_ready(m.agent, wake) {
+            g.usage.request(m);
+            continue;
+        }
+        let started = if matches!(m.agent, Agent::OpenCode | Agent::DeepSeek) {
+            let token = if m.agent == Agent::OpenCode {
+                g.usage.go_key.value()
+            } else {
+                g.usage.deepseek.value()
+            };
+            if token.is_empty() {
+                g.usage.accounts.remove(&m.key());
                 continue;
             }
-            let value = g.usage.deepseek.value();
-            if value.is_empty() {
-                report_usage(
-                    &mut g.usage,
-                    m,
-                    Reading {
-                        balance: Balance {
-                            missing: true,
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    },
-                );
-                continue;
+            if m == OPENCODE_USAGE {
+                g.usage.opencode_stats = None;
+                if g.available.contains(&m)
+                    && let Ok(p) = stats_probe(now_ns, wake)
+                {
+                    busy.push(m);
+                    running.push(p);
+                }
             }
-            balance_probe(m, value, now_ns, wake)
+            balance_probe(m, token, now_ns, wake)
         } else {
             probe(
                 m,
@@ -419,9 +438,7 @@ pub fn read_usage(
         }
     }
     g.usage.reading = busy;
-    if !wanted && g.usage.deepseek.wanted {
-        wake.request();
-    }
+
     running.iter().map(|p| p.until_ns).min()
 }
 
@@ -448,7 +465,31 @@ pub fn curl() -> io::Result<Command> {
     Ok(curl)
 }
 
+fn stats_probe(now_ns: u64, wake: &Wake) -> io::Result<Probe> {
+    let args = ["stats", "--days", "30", "--json"]
+        .map(String::from)
+        .to_vec();
+    let cmd = member_command(OPENCODE_USAGE, args, home_dir().as_deref().unwrap_or("/"))?;
+    let child = Process::spawn(cmd, false, Output::Capture(4 << 20), false, &[], wake)?;
+    Ok(Probe {
+        member: OPENCODE_USAGE,
+        seat: None,
+        session: String::new(),
+        child,
+        until_ns: now_ns.saturating_add(USAGE_NS),
+        bytes: Vec::new(),
+        billing: Billing::Unknown,
+        attempt: None,
+        stats: true,
+    })
+}
+
 fn balance_probe(m: Member, token: &[u8], now_ns: u64, wake: &Wake) -> io::Result<Probe> {
+    let url = match m.agent {
+        Agent::OpenCode => "https://opencode.ai/zen/go/v1/usage",
+        Agent::DeepSeek => "https://api.deepseek.com/user/balance",
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
     if !valid_token(token) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -461,7 +502,7 @@ fn balance_probe(m: Member, token: &[u8], now_ns: u64, wake: &Wake) -> io::Resul
         "20",
         "--config",
         "-",
-        "https://api.deepseek.com/user/balance",
+        url,
     ]);
     super::use_proxy(&mut cmd);
     let mut child = Process::spawn(
@@ -489,5 +530,6 @@ fn balance_probe(m: Member, token: &[u8], now_ns: u64, wake: &Wake) -> io::Resul
         bytes: Vec::new(),
         billing: Billing::Unknown,
         attempt: None,
+        stats: false,
     })
 }

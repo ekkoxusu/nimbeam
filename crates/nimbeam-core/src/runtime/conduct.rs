@@ -10,7 +10,7 @@ pub fn conduct(g: &mut Stage, players: &mut Vec<Player>, now_ns: u64, wake: &Wak
     g.halt_preparations(&stops);
     let deliveries = std::mem::take(&mut g.deliveries);
     let queued = g.jobs.len();
-    let wanted = g.usage.deepseek.wanted;
+
     let mut i = 0;
     while i < players.len() {
         let p = &mut players[i];
@@ -52,7 +52,7 @@ pub fn conduct(g: &mut Stage, players: &mut Vec<Player>, now_ns: u64, wake: &Wak
             g.jobs.push(job);
             continue;
         }
-        if seat.agent == Agent::DeepSeek && !g.usage.deepseek.available() {
+        if !remote::is_remote(&job.folder) && !g.usage.key_ready(seat.agent, wake) {
             g.jobs.push(job);
             continue;
         }
@@ -109,7 +109,7 @@ pub fn conduct(g: &mut Stage, players: &mut Vec<Player>, now_ns: u64, wake: &Wak
             let services = g.services.as_mut();
             job.services = services.and_then(|s| s.admit(seat, job.mode, &job.folder));
         }
-        match start(job, &g.usage.deepseek, &mut g.resting, wake) {
+        match start(job, &g.usage, &mut g.resting, wake) {
             Ok(player) => players.push(player),
             Err(err) => {
                 start_fault(g, seat, &err);
@@ -118,7 +118,7 @@ pub fn conduct(g: &mut Stage, players: &mut Vec<Player>, now_ns: u64, wake: &Wak
         }
     }
     let ready = |w: &Preparation| matches!(w.step, PreparationStep::Merge | PreparationStep::Setup);
-    if !wanted && g.usage.deepseek.wanted || g.preparations.iter().any(ready) {
+    if g.preparations.iter().any(ready) {
         wake.request();
     }
     due

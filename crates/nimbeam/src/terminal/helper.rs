@@ -942,6 +942,7 @@ pub(super) fn environment(env: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>
         b"CODEX_API_KEY",
         b"CODEX_ACCESS_TOKEN",
         b"DEEPSEEK_API_KEY",
+        b"OPENCODE_API_KEY",
     ];
     const REPLACED: &[&[u8]] = &[
         b"TERM",

@@ -132,6 +132,9 @@ pub fn meters(ui: &mut Ui<'_>, s: &State, look: &Look) {
             menu_at(ui, s, look, at, METER_W, |ui| context_popup(ui, s, look));
         }
     }
+    if !s.stage.usage.show_usage(m.agent) {
+        return;
+    }
     if !m.can_read()
         && m.agent != Agent::WorkBuddy
         && c.tokens.is_none()
@@ -489,7 +492,9 @@ pub(super) fn account_usage(
         let special = matches!(m.agent, Agent::DeepSeek | Agent::WorkBuddy);
         let context = popup.then(|| s.window_usage());
         let costs = totals.filter(|_| data.billing == Billing::Metered || !m.can_read());
-        let missing = data.limits.is_empty()
+        let go = m == nimbeam_core::OPENCODE_USAGE;
+        let missing = (!go || s.stage.usage.opencode_stats.is_none())
+            && data.limits.is_empty()
             && data.balance.amounts.is_empty()
             && !data.balance.missing
             && costs.is_none()
@@ -503,6 +508,7 @@ pub(super) fn account_usage(
         let mut copy = meter_row(ui, 34.).pr(4).children(|ui| {
             face(ui, s, look, m.agent, 20.);
             caption(ui, look, label, 14., Face::Semibold, INK)
+                .aria_label(label)
                 .w_fill()
                 .aria_role(cpui::accesskit::Role::Heading);
             caption(ui, look, &note, 12., Face::Regular, SOFT);
@@ -528,6 +534,10 @@ pub(super) fn account_usage(
             })
         });
         usage_limits(ui, s, look, data, &mut copy);
+        if go && let Some((n, cost)) = s.stage.usage.opencode_stats {
+            let amount = format!("{} · {}", t!("{n} tokens", n = tokens(n)), usd(cost));
+            usage_value(ui, look, t!("All projects · 30 days"), &amount, &mut copy);
+        }
         reset_row(ui, s, look, m, data, &mut copy);
         if special || !popup {
             usage_balance(ui, s, look, data, &mut copy);
