@@ -2,7 +2,7 @@ use crate::*;
 
 pub(crate) fn opencode_profile() -> Profile {
     Profile {
-        label: "OpenCode",
+        label: "OpenCode Go",
         program: "opencode",
         edit_modes: &["build"],
         read_modes: &["plan"],

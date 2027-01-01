@@ -407,6 +407,14 @@ pub fn launch() -> Result<(), cpui::Error> {
     let moved = moving.join().unwrap_or_default();
     let (mut s, dir, file) = start(folder, environment, moved);
     s.stage.usage.go_key.environment = go_environment;
+    s.stage
+        .usage
+        .go_key
+        .probe(runtime::has_saved_key(runtime::GO_ACCOUNT));
+    s.stage
+        .usage
+        .deepseek
+        .probe(runtime::has_saved_key(nimbeam_core::DEEPSEEK_VARIABLE));
     let mut app = Nimbeam::new(s, Some((dir, file)));
     app.s.own_corners = app.s.own_buttons;
     #[cfg(windows)]

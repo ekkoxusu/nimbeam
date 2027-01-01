@@ -63,6 +63,12 @@ impl AgentKey {
         self.saved || valid_token(self.value())
     }
 
+    /// Records whether the store has a key without reading it, so a missing key is never read.
+    pub fn probe(&mut self, saved: bool) {
+        self.saved = saved;
+        self.checked = true;
+    }
+
     pub fn received(&mut self, bytes: &mut Vec<u8>) {
         self.finish();
         self.saved = !bytes.is_empty();

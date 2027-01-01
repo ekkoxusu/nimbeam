@@ -46,6 +46,19 @@ fn usage_keys_are_independent_and_survive_wiping_only_as_presence() {
     assert!(u.show_usage(Agent::Claude));
 }
 
+#[test]
+fn a_probed_key_is_known_without_being_read() {
+    use crate::{Agent, Usage, Wake};
+    let mut u = Usage::default();
+    let wake = Wake::new(std::sync::Arc::new(|| {}), 0);
+    u.go_key.probe(false);
+    assert!(u.go_key.checked && !u.show_usage(Agent::OpenCode));
+    assert!(u.key_ready(Agent::OpenCode, &wake) && !u.go_key.wanted);
+    u.deepseek.probe(true);
+    assert!(u.show_usage(Agent::DeepSeek));
+    assert!(!u.key_ready(Agent::DeepSeek, &wake) && u.deepseek.wanted);
+}
+
 #[cfg(unix)]
 #[test]
 fn opencode_local_acp_receives_only_the_go_key_and_redacts_it() -> io::Result<()> {

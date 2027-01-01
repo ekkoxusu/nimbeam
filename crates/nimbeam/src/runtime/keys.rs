@@ -76,11 +76,7 @@ pub unsafe fn take_key_environment(name: &str) -> Result<Vec<u8>, CredentialErro
     Ok(bytes)
 }
 #[cfg(not(test))]
-pub(crate) fn native_access(
-    account: &str,
-    action: KeyAction,
-    secret: &[u8],
-) -> Result<Vec<u8>, CredentialError> {
+fn native_call(op: u32, account: &str, secret: &[u8], out: &mut [u8]) -> i32 {
     unsafe extern "C" {
         fn nimbeam_keys(
             op: u32,
@@ -93,11 +89,10 @@ pub(crate) fn native_access(
         ) -> i32;
     }
     let account = account.as_bytes();
-    let mut out = vec![0; 4096];
     // SAFETY: The synchronous credential call borrows both inputs and writes at most the supplied capacity.
-    let n = unsafe {
+    unsafe {
         nimbeam_keys(
-            action as u32,
+            op,
             account.as_ptr(),
             account.len() as u64,
             secret.as_ptr(),
@@ -105,7 +100,26 @@ pub(crate) fn native_access(
             out.as_mut_ptr(),
             out.len() as u64,
         )
-    };
+    }
+}
+/// Whether the credential store has a key for the account, without reading the secret.
+#[cfg(not(test))]
+pub fn has_saved_key(account: &str) -> bool {
+    let mut out = [];
+    native_call(3, account, &[], &mut out) == 0
+}
+#[cfg(test)]
+pub fn has_saved_key(_: &str) -> bool {
+    false
+}
+#[cfg(not(test))]
+pub(crate) fn native_access(
+    account: &str,
+    action: KeyAction,
+    secret: &[u8],
+) -> Result<Vec<u8>, CredentialError> {
+    let mut out = vec![0; 4096];
+    let n = native_call(action as u32, account, secret, &mut out);
     if (0..=4096).contains(&n) {
         out.truncate(n as usize);
         return Ok(out);
