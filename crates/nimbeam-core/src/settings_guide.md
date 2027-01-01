@@ -27,6 +27,7 @@ notify_asks, notify_ends: notify when an agent asks or ends
 notify_pulls: watch the pull requests of threads for failed checks and new comments
 resume_after_limit: go on once by itself when the limit that stopped a turn resets
 keep_awake: no sleep while agents work and the computer is plugged in
+updates: look for a new version of Nimbeam every hour
 badge: unread count on the Dock icon
 phones: paired phones and computers may connect, only the user can turn it on
 relay: they may also connect from other networks, encrypted, only the user can turn it on

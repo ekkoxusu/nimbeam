@@ -1,21 +1,18 @@
 //! Cua Driver, with which agents operate the applications of this computer. It only runs while an
 //! agent uses it, and only reaches the applications the user has allowed.
 
-use super::{Notify, Worker};
+use super::{Notify, Worker, download};
 use crate::{ComputerSetup, ComputerWork, Section, State};
 use cpui::{Shortcut, Waker};
 use cpui_desktop::{Event, GlobalShortcuts};
-use nimbeam_core::{
-    Act, Ask, Deed, Mode, Reach, SCREEN, Seat, ServiceCall, Spot, curl, data_dir, reach, use_proxy,
-};
+use nimbeam_core::{Act, Ask, Deed, Mode, Reach, SCREEN, Seat, ServiceCall, Spot, data_dir, reach};
 use nimbeam_locale::{mark, t, tr};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
     fs,
-    io::{self, Read, Write},
+    io::{self, Write},
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
@@ -63,6 +60,7 @@ const GRANT: Duration = Duration::from_secs(600);
 #[cfg_attr(windows, path = "windows.rs")]
 #[cfg_attr(not(any(windows, target_os = "macos")), path = "linux.rs")]
 mod system;
+pub(super) use system::{hide, tar};
 
 pub struct App {
     /// What names it for good: a bundle identifier, the name of a desktop file or a path.
@@ -1021,62 +1019,12 @@ fn unpack(folder: &Path, count: &AtomicU64, notify: &Notify) -> Result<(), Strin
     let (name, bytes, checksum) = system::PACKAGE;
     fs::create_dir_all(folder).map_err(failed)?;
     let archive = folder.join("archive");
-    let mut cmd = curl().map_err(failed)?;
-    cmd.args([
-        "--disable",
-        "--silent",
-        "--fail",
-        "--location",
-        "--proto-redir",
-        "=https",
-    ])
-    .args([
-        "--connect-timeout",
-        "20",
-        "--speed-time",
-        "30",
-        "--speed-limit",
-        "1000",
-    ])
-    .arg(format!("{SOURCE}{name}"))
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
-    use_proxy(&mut cmd);
-    system::hide(&mut cmd);
-    let mut child = cmd.spawn().map_err(failed)?;
     let mut file = fs::File::create(&archive).map_err(failed)?;
-    let (mut copied, mut hash) = (Ok(()), Sha256::new());
-    if let Some(out) = child.stdout.take() {
-        let (mut out, mut part, mut told) = (out.take(bytes + 1), vec![0; 1 << 16], 0);
-        loop {
-            let read = match out.read(&mut part) {
-                Ok(0) => break,
-                Ok(read) => read,
-                Err(error) => {
-                    copied = Err(error);
-                    break;
-                }
-            };
-            if let Err(error) = file.write_all(&part[..read]) {
-                copied = Err(error);
-                break;
-            }
-            hash.update(&part[..read]);
-            let sum = count.fetch_add(read as u64, Ordering::Relaxed) + read as u64;
-            if sum - told > bytes / 100 {
-                told = sum;
-                notify()
-            }
-        }
-    }
+    let hash = download(&format!("{SOURCE}{name}"), &mut file, bytes, |sum| {
+        count.store(sum, Ordering::Relaxed);
+        notify()
+    })?;
     drop(file);
-    let ended = child.wait().is_ok_and(|status| status.success());
-    copied.map_err(failed)?;
-    if !ended {
-        return Err(t!("The download failed.").into());
-    }
-    let hash: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if hash != checksum {
         return Err(t!("The download is damaged and was removed.").into());
     }

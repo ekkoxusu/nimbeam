@@ -174,6 +174,8 @@ pub struct State {
     /// Threads whose terminal is shown.
     pub terminals: HashSet<u64>,
     pub services: Vec<crate::terminal::service::ServiceRow>,
+    /// The thread of each open shell, and whether a program runs in it.
+    pub shells: Vec<(u64, bool)>,
     pub service_stops: Vec<u32>,
     /// Languages in translation, each with the call that waits for it.
     pub translations: Vec<(
@@ -233,6 +235,7 @@ pub struct State {
     pub permissions: ModeMenu,
     pub models: ModelMenu,
     pub ranks: Ranks,
+    pub updates: Updates,
     pub composer: Composer,
     pub sending: Sending,
     pub sides: SideNotes,
@@ -273,6 +276,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             terminals: HashSet::new(),
+            shells: vec![],
             services: vec![],
             service_stops: vec![],
             translations: vec![],
@@ -324,6 +328,7 @@ impl Default for State {
             permissions: Default::default(),
             models: Default::default(),
             ranks: Default::default(),
+            updates: Default::default(),
             composer: Default::default(),
             sending: Default::default(),
             sides: Default::default(),

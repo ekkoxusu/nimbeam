@@ -149,6 +149,15 @@ impl Terminals {
         }
         let id = tab.id;
         tab.typed = true;
+        if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
+            tab.entered.get_or_insert_with(Instant::now);
+            if tab.shell.is_some() {
+                tab.busy = true
+            }
+            if let Some((_, again)) = &mut tab.watch {
+                *again = true
+            }
+        }
         tab.scroll = 0;
         tab.scroll_frac = 0.0;
         let credit = std::mem::take(&mut tab.credit_due);

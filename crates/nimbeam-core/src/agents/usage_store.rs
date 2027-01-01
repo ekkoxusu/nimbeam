@@ -49,7 +49,10 @@ pub struct Usage {
     pub desktop: HashMap<u64, Resets>,
     pub now_ms: u64,
     pub day: String,
-    pub deepseek: DeepSeekKey,
+    pub deepseek: AgentKey,
+    pub go_key: AgentKey,
+    /// Usage over 30 days, in tokens and millionths of a dollar.
+    pub opencode_stats: Option<(u64, u64)>,
     pub(crate) logs: Vec<Seat>,
     pub waiting: Vec<Member>,
     pub reading: Vec<Member>,
@@ -76,7 +79,7 @@ impl Member {
     pub fn can_read(self) -> bool {
         matches!(
             self.agent,
-            Agent::Claude | Agent::Codex | Agent::Antigravity | Agent::DeepSeek
+            Agent::Claude | Agent::Codex | Agent::Antigravity | Agent::DeepSeek | Agent::OpenCode
         )
     }
 }

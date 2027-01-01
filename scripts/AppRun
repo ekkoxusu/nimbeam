@@ -1,5 +1,6 @@
 #!/bin/sh
 # Starts Nimbeam from its AppImage. The programs it runs do not see the variables of the AppImage.
 app=$APPDIR
+export NIMBEAM_APPIMAGE="$APPIMAGE"
 unset APPDIR APPIMAGE ARGV0 OWD
 exec "$app/nimbeam" "$@"

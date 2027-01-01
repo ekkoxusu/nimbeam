@@ -48,6 +48,7 @@ fn clean_env(home: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
         (b"ANTHROPIC_API_KEY".to_vec(), b"sk-ant-secret".to_vec()),
         (b"OPENAI_API_KEY".to_vec(), b"sk-openai-secret".to_vec()),
         (b"DEEPSEEK_API_KEY".to_vec(), b"sk-deepseek-secret".to_vec()),
+        (b"OPENCODE_API_KEY".to_vec(), b"sk-opencode-secret".to_vec()),
     ];
     if let Some(user) = std::env::var_os("USER") {
         env.push((b"USER".to_vec(), user.as_encoded_bytes().to_vec()));
@@ -244,7 +245,7 @@ fn real_shell_in_tmpdir_respects_folder_env_running_title_and_clean_exit() {
         }
         false
     };
-    fn wait_for(h: &mut Harness<TermApp>, mut pred: impl FnMut(&Harness<TermApp>) -> bool) {
+    fn wait_for(h: &mut Harness<TermApp>, mut pred: impl FnMut(&mut Harness<TermApp>) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
             h.app.terminals.poll();
@@ -307,10 +308,19 @@ fn real_shell_in_tmpdir_respects_folder_env_running_title_and_clean_exit() {
     h.type_text("printf '\\033]0;\\007'; sleep 30");
     h.key(Key::Enter);
     wait_for(&mut h, |h| tab_named(h, "sleep"));
+    assert_eq!(h.app.terminals.shells(), [(42, true)]);
 
     // Interrupt with Ctrl+C and confirm the shell is in front again.
     h.shortcut(Shortcut::new('c').ctrl());
     wait_for(&mut h, |h| !tab_named(h, "sleep"));
+    wait_for(&mut h, |h| h.app.terminals.shells() == [(42, false)]);
+
+    // A program in the background counts although the shell is in front.
+    h.type_text("sleep 3 &");
+    h.key(Key::Enter);
+    wait_for(&mut h, |h| h.app.terminals.shells() == [(42, true)]);
+    assert!(!tab_named(&h, "sleep"));
+    wait_for(&mut h, |h| h.app.terminals.shells() == [(42, false)]);
 
     // Close conversation and verify helper exits cleanly with no leftover process.
     h.app.terminals.close_conversation(42);

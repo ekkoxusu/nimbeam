@@ -9,6 +9,7 @@ pub(crate) mod held;
 mod keep;
 mod line;
 mod serve;
+mod shell;
 mod wsl;
 
 pub use askpass::*;
@@ -19,6 +20,7 @@ pub use call::{hang_up_stalled, is_connected, list_remote_folders, upload};
 pub use connect::*;
 pub use held::{end_with_connection, parted_hosts};
 pub use serve::serve;
+pub use shell::{shell_name, watch_shell};
 pub use wsl::*;
 
 use gate::Gate;
@@ -212,14 +214,28 @@ fn powershell_text(text: &str) -> String {
     out
 }
 
-/// The program for a terminal in a folder of a host, with a shell or with one command line.
-pub fn terminal_command(folder: &str, run: Option<&str>) -> Option<(String, Vec<String>)> {
+/// The program for a terminal in a folder of a host, with a shell or with one command line. The
+/// host notes the process of a shell with a name.
+pub fn terminal_command(
+    folder: &str,
+    run: Option<&str>,
+    name: Option<&str>,
+) -> Option<(String, Vec<String>)> {
     let at = winc_backend::locate(Path::new(folder))?;
+    let host = known(&at.target).filter(|host| !host.program.is_empty());
+    let named = name.zip(host.as_deref());
     let quoted = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
     let unix = || {
         let path = quoted(&String::from_utf8_lossy(&at.path));
-        let run = run.map_or("-l".into(), |run| format!("-ilc {}", quoted(run)));
-        format!("cd {path} && exec $SHELL {run}")
+        let shell = match (run, named) {
+            (Some(run), _) => format!("$SHELL -ilc {}", quoted(run)),
+            (None, None) => "$SHELL -l".into(),
+            (None, Some((name, host))) => {
+                let (program, data) = (quoted(&host.program), quoted(&host.data));
+                format!("{program} shell {data} {name}")
+            }
+        };
+        format!("cd {path} && exec {shell}")
     };
     if let Some(distro) = at.target.distro() {
         let args = ["~", "-d", distro, "--exec", "sh", "-c", &unix()].map(String::from);
@@ -236,10 +252,15 @@ pub fn terminal_command(folder: &str, run: Option<&str>) -> Option<(String, Vec<
         Some(path) => {
             let (option, script) = match run {
                 Some(run) => ("-NoProfile", run_on_windows(&path, run)),
-                None => (
-                    "-NoExit",
-                    format!("Set-Location -LiteralPath {}", powershell_text(&path)),
-                ),
+                None => {
+                    let mut script =
+                        format!("Set-Location -LiteralPath {}", powershell_text(&path));
+                    if let Some((name, host)) = named {
+                        let file = powershell_text(&format!("{}/shells/{name}", host.data));
+                        script += &format!("\nSet-Content -LiteralPath {file} $PID")
+                    }
+                    ("-NoExit", script)
+                }
             };
             let script = encode_powershell(&script);
             format!("powershell -NoLogo {option} -EncodedCommand {script}")
@@ -288,7 +309,7 @@ mod tests {
             (None, "-l"),
             (Some("echo 'a b' && ls"), r"-ilc 'echo '\''a b'\'' && ls'"),
         ] {
-            let (_, args) = terminal_command(&folder, run).unwrap();
+            let (_, args) = terminal_command(&folder, run, None).unwrap();
             let line = format!(r"cd '/it'\''s; rm' && exec $SHELL {end}");
             assert_eq!(args.last().unwrap(), &line)
         }
@@ -304,7 +325,7 @@ mod tests {
         ] {
             let folder = wsl_folder(path).unwrap();
             assert_eq!(shown_folder(&folder), "WSL: Ubuntu-24.04:/home/me/my app");
-            let (program, args) = terminal_command(&folder, None).unwrap();
+            let (program, args) = terminal_command(&folder, None, None).unwrap();
             assert_eq!((&*program, &*args[2]), ("wsl.exe", "Ubuntu-24.04"));
             assert_eq!(args[6], "cd '/home/me/my app' && exec $SHELL -l");
             let share = r"\\wsl.localhost\Ubuntu-24.04\home\me\my app";

@@ -20,14 +20,17 @@ use windows_sys::Win32::System::Console::{COORD, HPCON, SetConsoleCtrlHandler};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+    JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
-    EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
-    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES,
-    STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+    EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, GetProcessId, INFINITE,
+    InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
+    UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 use winc_pty::protocol::{RAW_CMD_TAIL, Size};
@@ -212,11 +215,35 @@ impl Pty {
     }
 
     pub fn session(&self) -> Pid {
-        0
+        // SAFETY: The handle of the process is open.
+        unsafe { GetProcessId(self.process.as_raw_handle() as HANDLE) }
     }
 
+    /// The program the shell has started last, or the shell.
     pub fn foreground(&self) -> Option<(Pid, String)> {
-        None
+        #[repr(C)]
+        struct Ids {
+            assigned: u32,
+            listed: u32,
+            ids: [usize; 64],
+        }
+        // SAFETY: Zeros are valid in a struct of integers.
+        let mut found: Ids = unsafe { std::mem::zeroed() };
+        // SAFETY: The handle is open and the size is that of the struct. A list that is too short
+        // is filled as far as it goes.
+        unsafe {
+            QueryInformationJobObject(
+                self.job.as_raw_handle() as HANDLE,
+                JobObjectBasicProcessIdList,
+                (&raw mut found).cast(),
+                size_of::<Ids>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        let (shell, listed) = (self.session(), (found.listed as usize).min(found.ids.len()));
+        let mut ids = found.ids[..listed].iter().map(|&id| id as Pid);
+        let pid = ids.rfind(|&id| id != shell).unwrap_or(shell);
+        Some((pid, program_name(pid)))
     }
 }
 
@@ -229,6 +256,25 @@ impl Drop for Pty {
         self.input.ready.notify_one();
         self.abandon_output();
     }
+}
+
+fn program_name(pid: Pid) -> String {
+    let (mut path, mut size) = ([0; 1024], 1024);
+    // SAFETY: The buffer has the given size, and the handle is closed by its owner.
+    let known = unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        !process.is_null() && {
+            let process = OwnedHandle::from_raw_handle(process);
+            let handle = process.as_raw_handle() as HANDLE;
+            QueryFullProcessImageNameW(handle, 0, path.as_mut_ptr(), &mut size) != 0
+        }
+    };
+    let path = String::from_utf16_lossy(&path[..if known { size as usize } else { 0 }]);
+    let name = Path::new(&path).file_stem();
+    name.map_or_else(
+        || pid.to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 pub fn hang_up_job(_job: Pid) {}

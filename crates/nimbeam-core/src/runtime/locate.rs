@@ -1,4 +1,4 @@
-use crate::{Agent, DEEPSEEK_VARIABLE, Member, data_dir};
+use crate::{Agent, DEEPSEEK_VARIABLE, GO_VARIABLE, Member, data_dir};
 use std::{
     cell::RefCell,
     env, fs, io,
@@ -225,7 +225,7 @@ pub(crate) fn command(
     if !folder.is_empty() {
         cmd.current_dir(folder);
     }
-    cmd.env_remove(DEEPSEEK_VARIABLE);
+    cmd.env_remove(DEEPSEEK_VARIABLE).env_remove(GO_VARIABLE);
     let path = dirs
         .iter()
         .filter_map(|p| p.to_str())

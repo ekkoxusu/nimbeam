@@ -23,6 +23,7 @@ winc-preview.workspace = true
 winc-typeset.workspace = true
 ropey = { version = "1.6", default-features = false, features = ["simd", "cr_lines"] }
 plinth-markdown.workspace = true
+ring = "0.17"
 sha2 = { version = "0.11.3", default-features = false }
 zeno = "0.3.3"
 unicode-segmentation = "1.14"

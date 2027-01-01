@@ -121,7 +121,7 @@ impl Drop for RunFile {
 pub(crate) const TURN_BYTES: u64 = 1048576;
 
 use super::{
-    keys::start_deepseek,
+    keys::start_with_key,
     process::{CAPTURE_BYTES, Message, Output, Process},
     usage::{read_after_turn, session_cost},
 };
@@ -129,7 +129,7 @@ use std::io;
 
 pub(super) fn start(
     mut job: Job,
-    deepseek: &DeepSeekKey,
+    usage: &Usage,
     resting: &mut Vec<Resting>,
     wake: &Wake,
 ) -> io::Result<Player> {
@@ -189,9 +189,16 @@ pub(super) fn start(
     }
     let mut key = String::new();
     let mut again = None;
-    let child = if seat.agent == Agent::DeepSeek && !deepseek.value().is_empty() {
+    let child = if seat.agent == Agent::DeepSeek && !usage.deepseek.value().is_empty() {
         let cmd = command(profile.program, args, &job.folder, true)?;
-        start_deepseek(cmd, deepseek.value(), wake)?
+        start_with_key(cmd, DEEPSEEK_VARIABLE, usage.deepseek.value(), wake)?
+    } else if seat.agent == Agent::OpenCode && !usage.go_key.value().is_empty() {
+        // Keyed children must not enter the reusable ACP pool or its command fingerprint.
+        #[cfg(windows)]
+        check_folder(seat.agent, &job.folder)?;
+        let mut cmd = member_command(seat.member(), args, &job.folder)?;
+        cmd.envs(variables);
+        start_with_key(cmd, GO_VARIABLE, usage.go_key.value(), wake)?
     } else {
         #[cfg(windows)]
         check_folder(seat.agent, &job.folder)?;

@@ -164,6 +164,8 @@ impl Section {
                 "Restore thread",
             ],
             Self::About => &[
+                "Check now",
+                "Check for updates every hour",
                 "Data folder",
                 "config.json",
                 "Restore last good",
@@ -206,6 +208,8 @@ pub enum Confirmation {
     /// Archives a conversation whose services still run.
     Archive(u64),
     Quit,
+    /// Quits and opens the new version.
+    Update,
     /// Quits although conversations could not be saved.
     Unsaved,
     /// Moves the conversations to `SettingsPage::target`.
@@ -322,6 +326,7 @@ pub enum Preference {
     Suggest,
     ResumeAfterLimit,
     KeepAwake,
+    Updates,
     EndWithConnection,
     Reveal,
     OpenConfig,
@@ -529,6 +534,7 @@ pub fn preference(s: &mut State, action: Preference) {
         Preference::Suggest => prefs.suggest = !prefs.suggest,
         Preference::ResumeAfterLimit => prefs.resume_after_limit = !prefs.resume_after_limit,
         Preference::KeepAwake => prefs.keep_awake = !prefs.keep_awake,
+        Preference::Updates => prefs.updates = !prefs.updates,
         Preference::EndWithConnection => {
             prefs.end_with_connection = !prefs.end_with_connection;
             nimbeam_core::end_with_connection(prefs.end_with_connection)
@@ -614,6 +620,7 @@ pub fn preference(s: &mut State, action: Preference) {
                     s.save_settings = true
                 }
                 Confirmation::Quit => s.quit = true,
+                Confirmation::Update => restart(s),
                 Confirmation::Unsaved => {
                     s.leave_unsaved = true;
                     s.quit = true

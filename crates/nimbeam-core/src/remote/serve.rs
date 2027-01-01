@@ -4,7 +4,7 @@ use super::{
     Host,
     call::{Call, LOGIN, PROXY_VARIABLE, Prepare, Request, Run},
     gate::keep_gate,
-    keep,
+    keep, shell,
 };
 use crate::{
     ENSEMBLE, Environment, Member, changes, configure_proxy, data_dir, files, locate,
@@ -91,6 +91,11 @@ pub fn serve() -> io::Result<i32> {
             keep::attach(&next(), &next())
         }
         Some("keep") => keep::keep(),
+        #[cfg(unix)]
+        Some("shell") => {
+            let mut next = || modes.next().unwrap_or_default();
+            Err(shell::start(&next(), &next()))
+        }
         Some("setup") => {
             let p: Prepare = header()?;
             let mut command = setup_command(&p.command, &p.copy, &p.origin);
@@ -222,6 +227,7 @@ fn answer(
         Call::File(job) => json(&job.perform())?,
         Call::Branch => json(&files::read_branch(folder).map_err(|e| e.to_string()))?,
         Call::Folders => json(&files::list_folders(folder).map_err(|e| e.to_string()))?,
+        Call::Shell(name, within) => json(&shell::watch(&name, Duration::from_millis(within))?)?,
     })
 }
 
@@ -231,6 +237,7 @@ fn describe(names: &[String]) -> io::Result<Host> {
         data.clone(),
         format!("{data}/attachments"),
         format!("{data}/runs"),
+        format!("{data}/shells"),
     ] {
         std::fs::create_dir_all(&folder)?;
         #[cfg(unix)]
@@ -239,7 +246,9 @@ fn describe(names: &[String]) -> io::Result<Host> {
             std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?
         }
     }
-    remove_old_runs(Path::new(&data));
+    let day = Duration::from_secs(86400);
+    remove_old(&Path::new(&data).join("runs"), day);
+    remove_old(&Path::new(&data).join("shells"), day * 90);
     crate::remove_old_uploads(Path::new(&data));
     let mut variables = read_login();
     variables.retain(|(name, _)| passed(name) || names.contains(name));
@@ -261,14 +270,14 @@ fn describe(names: &[String]) -> io::Result<Host> {
     })
 }
 
-/// Removes files of runs that were cut off with their connection.
-fn remove_old_runs(data: &Path) {
-    let files = std::fs::read_dir(data.join("runs")).into_iter().flatten();
+/// Removes files of runs and shells that were cut off with their connection.
+fn remove_old(folder: &Path, limit: Duration) {
+    let files = std::fs::read_dir(folder).into_iter().flatten();
     for file in files.flatten() {
         let age = file.metadata().and_then(|m| m.modified()).ok();
         if age
             .and_then(|at| at.elapsed().ok())
-            .is_some_and(|age| age > Duration::from_secs(86400))
+            .is_some_and(|age| age > limit)
         {
             let _ = std::fs::remove_file(file.path());
         }

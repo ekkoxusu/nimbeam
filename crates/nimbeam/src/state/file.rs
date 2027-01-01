@@ -219,7 +219,7 @@ fn finish_file(s: &mut State) {
     s.file = FilePanel::default();
     if !quit {
         s.focus = Some(Focus::Composer)
-    } else if s.asks_to_quit() {
+    } else if !s.restart && s.asks_to_quit() {
         preference(s, Preference::Ask(Confirmation::Quit))
     } else {
         s.quit = true

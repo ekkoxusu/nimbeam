@@ -1,11 +1,14 @@
 //! Tabs that run one command line, started by an agent or the user. They stay after the program has ended.
 
 use std::path::PathBuf;
+use std::sync::mpsc::TryRecvError;
+use std::time::Duration;
 
 use winc_pty::protocol::{Line, ToHelper};
 
 use super::tab::TabEnd;
 use super::{PendingSpawn, Request, Terminals};
+use crate::runtime::Worker;
 
 const OUTPUT_LINES: usize = 200;
 const OUTPUT_BYTES: usize = 16 << 10;
@@ -77,6 +80,56 @@ impl Terminals {
             self.stop_service(old.id);
         }
         self.bump();
+    }
+
+    /// Asks the hosts whether the programs in the shells there have ended.
+    fn watch_shells(&mut self) {
+        let Self { groups, notify, .. } = self;
+        for group in groups.values_mut() {
+            for tab in &mut group.tabs {
+                let (Some(name), Some(entered)) = (&tab.shell, tab.entered) else {
+                    continue;
+                };
+                let mut wait = Duration::ZERO;
+                if let Some((worker, again)) = &tab.watch {
+                    let found = match worker.result() {
+                        Err(TryRecvError::Empty) => continue,
+                        found => found.ok().flatten(),
+                    };
+                    match found {
+                        Some(runs) => tab.busy = runs || *again,
+                        None => wait = Duration::from_secs(5),
+                    }
+                    tab.watch = None
+                }
+                if tab.busy && tab.ended.is_none() {
+                    let (folder, name) =
+                        (group.folder.to_string_lossy().into_owned(), name.clone());
+                    let task = move || {
+                        std::thread::sleep(wait);
+                        // The host counts from the moment the question arrives.
+                        let within = entered.elapsed() + Duration::from_millis(500);
+                        nimbeam_core::watch_shell(&folder, &name, within).ok()
+                    };
+                    tab.watch = Worker::start(notify, task)
+                        .ok()
+                        .map(|worker| (worker, false))
+                }
+            }
+        }
+    }
+
+    /// The thread of each open shell of the user, and whether a program runs in it. A used shell on
+    /// a host that cannot tell counts as running.
+    pub fn shells(&mut self) -> Vec<(u64, bool)> {
+        self.watch_shells();
+        let tabs = (self.groups.iter()).flat_map(|(&id, g)| g.tabs.iter().map(move |t| (id, g, t)));
+        tabs.filter(|(_, _, tab)| tab.service.is_none() && tab.ended.is_none())
+            .map(|(id, group, tab)| {
+                let far = nimbeam_core::is_remote(&group.folder.to_string_lossy());
+                (id, tab.busy || tab.typed && far && tab.shell.is_none())
+            })
+            .collect()
     }
 
     pub fn services(&self) -> Vec<ServiceRow> {

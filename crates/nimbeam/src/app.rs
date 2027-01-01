@@ -114,10 +114,11 @@ impl App for Nimbeam {
     }
 
     fn close_requested(&mut self, _: Window) -> bool {
-        let s = &self.s;
+        let s = &mut self.s;
         if s.quit {
             return true;
         }
+        s.restart = false;
         let ask = if s.file.open() {
             Msg::File(FileMsg::Quit)
         } else if s.asks_to_quit() {
@@ -209,6 +210,12 @@ impl Drop for Nimbeam {
         if let Some(work) = &mut self.work {
             work.close(&mut self.s);
             self.place.save();
+            if let UpdateStep::Ready(staged) = &self.s.updates.step
+                && staged.install().is_err()
+            {
+                let notice = t!("The update could not be installed.").into();
+                let _ = nimbeam_core::keep_notice(notice);
+            }
             if self.s.restart {
                 open_again()
             }
@@ -263,18 +270,14 @@ fn look_of(s: &State, scale: f32) -> Look {
 
 fn open_again() {
     nimbeam_core::release_stores();
-    let Ok(exe) = nimbeam_core::own_program() else {
-        return;
-    };
-    let app = exe
-        .ancestors()
-        .find(|p| p.extension() == Some("app".as_ref()));
-    let _ = match app.filter(|_| cfg!(target_os = "macos")) {
-        Some(app) => std::process::Command::new("/usr/bin/open")
+    let Some(opener) = opener() else { return };
+    let _ = if opener.extension() == Some("app".as_ref()) {
+        std::process::Command::new("/usr/bin/open")
             .arg("-n")
-            .arg(app)
-            .spawn(),
-        None => std::process::Command::new(exe).spawn(),
+            .arg(opener)
+            .spawn()
+    } else {
+        std::process::Command::new(opener).spawn()
     };
 }
 
@@ -373,6 +376,10 @@ pub fn launch() -> Result<(), cpui::Error> {
     };
     // SAFETY: No other thread has been started yet.
     let environment = unsafe { take_environment() }.unwrap_or_default();
+    // SAFETY: No other thread has been started yet.
+    unsafe { take_app_image() };
+    // SAFETY: The login shell and worker threads have not started yet.
+    let go_environment = unsafe { take_key_environment(GO_ACCOUNT) }.unwrap_or_default();
     nimbeam_core::start_language(&nimbeam_core::data_dir(), runtime::system_language());
     let folder = std::env::args().nth(1).filter(|a| !a.starts_with('-'));
     let folder = folder.map(|path| {
@@ -398,7 +405,16 @@ pub fn launch() -> Result<(), cpui::Error> {
         return show_message(mark!("Moving conversations…"), Some(moving));
     }
     let moved = moving.join().unwrap_or_default();
-    let (s, dir, file) = start(folder, environment, moved);
+    let (mut s, dir, file) = start(folder, environment, moved);
+    s.stage.usage.go_key.environment = go_environment;
+    s.stage
+        .usage
+        .go_key
+        .probe(runtime::has_saved_key(runtime::GO_ACCOUNT));
+    s.stage
+        .usage
+        .deepseek
+        .probe(runtime::has_saved_key(nimbeam_core::DEEPSEEK_VARIABLE));
     let mut app = Nimbeam::new(s, Some((dir, file)));
     app.s.own_corners = app.s.own_buttons;
     #[cfg(windows)]

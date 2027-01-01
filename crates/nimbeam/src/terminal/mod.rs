@@ -493,7 +493,12 @@ impl Terminals {
             }
             let id = self.next_id;
             let run = pending.service.as_ref().map(|s| s.command.as_str());
-            let far = nimbeam_core::terminal_command(&pending.folder.to_string_lossy(), run);
+            let folder = pending.folder.to_string_lossy();
+            let name = match run {
+                None => nimbeam_core::shell_name(&folder),
+                Some(_) => None,
+            };
+            let far = nimbeam_core::terminal_command(&folder, run, name.as_deref());
             let place = if far.is_some() {
                 std::env::home_dir().unwrap_or_default()
             } else {
@@ -535,6 +540,7 @@ impl Terminals {
             tab.cwd = cwd;
             let quiet = pending.service.as_ref().is_some_and(|s| s.title.is_none());
             tab.service = pending.service;
+            tab.shell = name;
             let group =
                 self.groups
                     .entry(pending.conversation)
@@ -646,7 +652,13 @@ impl Terminals {
             }
             FromHelper::Process { tab: id, name } => {
                 if let Some(tab) = self.tab_by_id_mut(id) {
-                    tab.process = name;
+                    // The host tells what runs in a shell there.
+                    if tab.shell.is_none() {
+                        tab.busy = !name.is_empty()
+                    }
+                    if !name.is_empty() {
+                        tab.process = name
+                    }
                     return self.tab_in_visible_group(id);
                 }
                 false

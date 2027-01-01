@@ -11,6 +11,8 @@ pub use workspace::*;
 
 mod update;
 pub use update::*;
+mod updates;
+pub use updates::*;
 mod timeline;
 pub use timeline::*;
 mod search;

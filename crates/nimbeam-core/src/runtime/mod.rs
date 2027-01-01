@@ -28,9 +28,11 @@ pub use usage::*;
 mod conduct;
 mod group;
 mod process;
+mod programs;
 pub use conduct::*;
 pub(crate) use group::Group;
 pub use process::Wake;
+pub use programs::runs_programs;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]

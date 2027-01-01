@@ -12,6 +12,7 @@ pub enum Meter {
 pub enum MeterMsg {
     Open(Meter),
     Refresh(Member),
+    OpenCodeKey(KeyMsg),
     UseReset(Member),
     Page(&'static str),
     Compact,
@@ -26,6 +27,9 @@ pub struct Meters {
     /// The web page to open.
     pub page: Option<&'static str>,
     pub check_age: bool,
+    pub checked_keys: bool,
+    pub checked_lead: Option<Member>,
+    pub go_key: Keys,
     pub quiet: u64,
     pub elapsed: u64,
     /// Whether any part of the window can be seen.
@@ -35,18 +39,40 @@ pub struct Meters {
     pub retry_time: String,
 }
 impl State {
+    /// API-backed balances are independent of installed and enabled chat agents.
+    pub fn usage_members(&self) -> impl Iterator<Item = Member> + '_ {
+        let available = &self.stage.available;
+        let extra = [
+            nimbeam_core::OPENCODE_USAGE,
+            Member {
+                agent: Agent::DeepSeek,
+                account: 0,
+            },
+        ];
+        available
+            .iter()
+            .copied()
+            .chain(extra.into_iter().filter(|m| !available.contains(m)))
+    }
+
     pub fn window_usage(&self) -> Context {
         self.at()
             .map(|i| self.stage.threads[i].context(self.setup.lead()))
             .unwrap_or_default()
     }
-    /// The services, commands and setups of a conversation that still run, or of all.
+    /// The services, commands, programs in terminals and setups of a conversation that still run, or of all.
     pub fn running_programs(&self, thread: Option<u64>) -> usize {
         let services = self.services.iter().filter(|row| row.end.is_none());
         let copies = self.project.copies.iter().map(|c| c.thread);
         services
             .map(|row| row.thread)
             .chain(copies.filter(|&id| self.project.preparing(id)))
+            .chain(
+                self.shells
+                    .iter()
+                    .filter(|shell| shell.1)
+                    .map(|shell| shell.0),
+            )
             .filter(|&id| thread.is_none_or(|wanted| id == wanted))
             .count()
     }
@@ -59,14 +85,16 @@ impl State {
                 .chain(first)
                 .any(|c| !matches!(c.trigger, Trigger::Waiting | Trigger::Missed(_)))
     }
+    /// Whether something runs that ends when Nimbeam quits.
+    pub fn is_working(&self) -> bool {
+        !self.stage.live.is_empty()
+            || self.sides.keys().any(|&id| self.side_open(id))
+            || !self.stage.jobs.is_empty()
+            || !self.stage.preparations.is_empty()
+            || self.running_programs(None) > 0
+    }
     pub fn asks_to_quit(&self) -> bool {
-        self.settings.prefs.confirm_quit
-            && (!self.stage.live.is_empty()
-                || self.cue_waits()
-                || self.sides.keys().any(|&id| self.side_open(id))
-                || !self.stage.jobs.is_empty()
-                || !self.stage.preparations.is_empty()
-                || self.running_programs(None) > 0)
+        self.settings.prefs.confirm_quit && (self.is_working() || self.cue_waits())
     }
     pub fn can_compact(&self) -> bool {
         let Some(i) = self.at() else { return false };
@@ -107,6 +135,10 @@ pub fn meter_update(s: &mut State, msg: MeterMsg) {
         }
         MeterMsg::UseReset(m) => {
             s.stage.usage.use_reset(m);
+            return;
+        }
+        MeterMsg::OpenCodeKey(msg) => {
+            update_oc_key(s, msg);
             return;
         }
         MeterMsg::Refresh(m) => {
@@ -275,17 +307,34 @@ pub fn poll_meters(
     }
     let m = s.setup.lead();
     let page = s.in_settings && s.page.section == Section::Usage;
-    let mut shown = s.stage.available.clone();
-    shown.retain(|&other| page || !s.in_settings && other == m);
+    let shown: Vec<_> = if page {
+        s.usage_members().collect()
+    } else {
+        s.stage
+            .available
+            .iter()
+            .copied()
+            .filter(|&other| !s.in_settings && other == m)
+            .collect()
+    };
+    let entering = page && !s.meters.checked_keys;
+    s.meters.checked_keys = page;
+    let changed = !page && s.meters.checked_lead != Some(m);
+    s.meters.checked_lead = (!page && !s.in_settings && shown.contains(&m)).then_some(m);
     // The account on a host is known from the runs there.
     let here = page || !nimbeam_core::is_remote(&s.setup.folder);
     let u = &mut s.stage.usage;
     for &m in &shown {
+        let keyed = matches!(m.agent, Agent::OpenCode | Agent::DeepSeek);
+        let initial = if keyed {
+            entering || changed
+        } else {
+            !u.accounts.contains_key(&m.key())
+        };
         if here
             && m.can_read()
             && !u.reading.contains(&m)
-            && (!u.accounts.contains_key(&m.key())
-                || s.meters.check_age && s.now_ms.saturating_sub(u.allowance(m).at) > 60000)
+            && (initial || s.meters.check_age && s.now_ms.saturating_sub(u.allowance(m).at) > 60000)
         {
             u.request(m)
         }

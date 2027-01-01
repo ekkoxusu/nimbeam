@@ -355,6 +355,7 @@ fn sidebar_footer(ui: &mut Ui<'_>, s: &State, look: &Look) {
         on(s, r, || {
             Msg::Preference(Preference::Show(s.settings_section()))
         });
+        super::window::update_button(ui, s, look);
         ui.spacer();
         if let Some(item) = s.inbox.undo {
             undo_pill(ui, s, look, item);

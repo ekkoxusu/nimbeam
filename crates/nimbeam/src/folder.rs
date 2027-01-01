@@ -254,7 +254,7 @@ pub fn folder_tasks(s: &mut State, running: &mut Vec<Task>, notify: &Notify) {
             #[cfg(windows)]
             if matches!(dest, Destination::Terminal)
                 && let Some(command) = nimbeam_core::wsl_share(&folder)
-                    .and_then(|_| nimbeam_core::terminal_command(&folder, None))
+                    .and_then(|_| nimbeam_core::terminal_command(&folder, None, None))
             {
                 if !open_console(command) {
                     s.notice = t!("Could not open the item.").into()

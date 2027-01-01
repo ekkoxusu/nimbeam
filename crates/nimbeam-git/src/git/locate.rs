@@ -62,6 +62,7 @@ fn developer_tools_git() -> Option<PathBuf> {
     let mut command = Command::new("/usr/bin/xcode-select");
     command
         .env_remove("DEEPSEEK_API_KEY")
+        .env_remove("OPENCODE_API_KEY")
         .arg("-p")
         .stderr(Stdio::null());
     let output = process::run(&mut command, Vec::new(), PROBE_TIMEOUT).ok()?;

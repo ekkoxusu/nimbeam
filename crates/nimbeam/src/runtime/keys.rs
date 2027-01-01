@@ -23,7 +23,9 @@ pub enum KeyAction {
     Save,
     Delete,
 }
+pub use nimbeam_core::GO_VARIABLE as GO_ACCOUNT;
 pub struct KeyWork {
+    pub(crate) account: &'static str,
     pub action: KeyAction,
     pub(crate) bytes: Vec<u8>,
     pub error: Option<CredentialError>,
@@ -36,6 +38,7 @@ impl Drop for KeyWork {
 impl KeyWork {
     pub fn new(action: KeyAction) -> Self {
         Self {
+            account: nimbeam_core::DEEPSEEK_VARIABLE,
             action,
             bytes: Vec::new(),
             error: None,
@@ -50,14 +53,20 @@ impl KeyWork {
 /// # Safety
 /// Call once at startup before other threads can access the environment.
 pub unsafe fn take_environment() -> Result<Vec<u8>, CredentialError> {
-    use nimbeam_core::DEEPSEEK_VARIABLE;
-    let Some(value) = std::env::var_os(DEEPSEEK_VARIABLE) else {
+    // SAFETY: The caller guarantees exclusive access during startup.
+    unsafe { take_key_environment(nimbeam_core::DEEPSEEK_VARIABLE) }
+}
+
+/// # Safety
+/// Call before the launch of other threads.
+pub unsafe fn take_key_environment(name: &str) -> Result<Vec<u8>, CredentialError> {
+    let Some(value) = std::env::var_os(name) else {
         return Ok(Vec::new());
     };
     let mut bytes = value.into_encoded_bytes();
     // SAFETY: The caller guarantees exclusive environment access during startup.
-    unsafe { std::env::remove_var(DEEPSEEK_VARIABLE) }
-    if std::env::var_os(DEEPSEEK_VARIABLE).is_some() {
+    unsafe { std::env::remove_var(name) }
+    if std::env::var_os(name).is_some() {
         wipe(&mut bytes);
         return Err(CredentialError::Failed);
     }
@@ -67,8 +76,7 @@ pub unsafe fn take_environment() -> Result<Vec<u8>, CredentialError> {
     Ok(bytes)
 }
 #[cfg(not(test))]
-pub(crate) fn native_access(action: KeyAction, secret: &[u8]) -> Result<Vec<u8>, CredentialError> {
-    use nimbeam_core::DEEPSEEK_VARIABLE;
+fn native_call(op: u32, account: &str, secret: &[u8], out: &mut [u8]) -> i32 {
     unsafe extern "C" {
         fn nimbeam_keys(
             op: u32,
@@ -80,12 +88,11 @@ pub(crate) fn native_access(action: KeyAction, secret: &[u8]) -> Result<Vec<u8>,
             cap: u64,
         ) -> i32;
     }
-    let account = DEEPSEEK_VARIABLE.as_bytes();
-    let mut out = vec![0; 4096];
+    let account = account.as_bytes();
     // SAFETY: The synchronous credential call borrows both inputs and writes at most the supplied capacity.
-    let n = unsafe {
+    unsafe {
         nimbeam_keys(
-            action as u32,
+            op,
             account.as_ptr(),
             account.len() as u64,
             secret.as_ptr(),
@@ -93,7 +100,26 @@ pub(crate) fn native_access(action: KeyAction, secret: &[u8]) -> Result<Vec<u8>,
             out.as_mut_ptr(),
             out.len() as u64,
         )
-    };
+    }
+}
+/// Whether the credential store has a key for the account, without reading the secret.
+#[cfg(not(test))]
+pub fn has_saved_key(account: &str) -> bool {
+    let mut out = [];
+    native_call(3, account, &[], &mut out) == 0
+}
+#[cfg(test)]
+pub fn has_saved_key(_: &str) -> bool {
+    false
+}
+#[cfg(not(test))]
+pub(crate) fn native_access(
+    account: &str,
+    action: KeyAction,
+    secret: &[u8],
+) -> Result<Vec<u8>, CredentialError> {
+    let mut out = vec![0; 4096];
+    let n = native_call(action as u32, account, secret, &mut out);
     if (0..=4096).contains(&n) {
         out.truncate(n as usize);
         return Ok(out);
@@ -109,7 +135,7 @@ pub(crate) fn native_access(action: KeyAction, secret: &[u8]) -> Result<Vec<u8>,
     })
 }
 #[cfg(test)]
-pub(crate) fn native_access(_: KeyAction, _: &[u8]) -> Result<Vec<u8>, CredentialError> {
+pub(crate) fn native_access(_: &str, _: KeyAction, _: &[u8]) -> Result<Vec<u8>, CredentialError> {
     Err(CredentialError::Unsupported)
 }
 
@@ -151,16 +177,8 @@ fn key_worker(work: KeyWork) -> KeyWork {
     }
     #[cfg(any(not(target_os = "macos"), test))]
     {
-        key_work(work, native_access)
-    }
-}
-fn key_target(s: &State) -> &'static str {
-    match s.keys.status {
-        KeyStatus::Unavailable => "sign",
-        _ if s.keys.confirming => "cancel",
-        KeyStatus::Stored => "remove",
-        _ if !s.keys.editing && !s.stage.usage.deepseek.environment.is_empty() => "edit",
-        _ => "field",
+        let account = work.account;
+        key_work(work, |op, data| native_access(account, op, data))
     }
 }
 pub fn paste_key(s: &mut State, ui: &cpui::Ui<'_>) {
@@ -189,7 +207,9 @@ pub fn poll_keys(s: &mut State, running: &mut Option<Worker<KeyWork>>, notify: &
         *running = None;
         finish_key(s, work);
         if open {
-            s.focus = Some(Focus::Menu(key_target(s)))
+            s.focus = Some(Focus::Menu(
+                s.keys.target(&s.stage.usage.deepseek.environment),
+            ))
         }
     }
     if s.keys.action.is_none()
@@ -208,5 +228,56 @@ pub fn poll_keys(s: &mut State, running: &mut Option<Worker<KeyWork>>, notify: &
     match Worker::start(notify, move || key_worker(work)) {
         Ok(w) => *running = Some(w),
         Err(_) => finish_key(s, KeyWork::failed(action)),
+    }
+}
+
+pub fn paste_go_key(s: &mut State, ui: &cpui::Ui<'_>) {
+    if std::mem::take(&mut s.meters.go_key.paste) && s.go_key_popup() {
+        if let Some(text) = ui.clipboard_text() {
+            update_oc_key(s, KeyMsg::Type(text.into_bytes()));
+        } else {
+            s.notice = t!("Could not paste the API key.").into();
+        }
+    }
+}
+
+pub fn poll_go_key(s: &mut State, running: &mut Option<Worker<KeyWork>>, notify: &Notify) {
+    let open = s.go_key_popup();
+    if let Some(worker) = running {
+        let work = match worker.result() {
+            Ok(v) => v,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(_) => KeyWork::failed(KeyAction::Read),
+        };
+        *running = None;
+        finish_oc_key(s, work);
+        if open {
+            s.focus = Some(Focus::Menu(
+                s.meters.go_key.target(&s.stage.usage.go_key.environment),
+            ))
+        }
+    }
+    let k = &mut s.meters.go_key;
+    if !open && !s.stage.usage.go_key.wanted && k.action.is_none() {
+        if k.status != KeyStatus::Unknown {
+            k.dismiss();
+        }
+        return;
+    }
+    let Some(action) = k.action.take().or_else(|| {
+        (s.stage.usage.go_key.wanted || open && k.status == KeyStatus::Unknown)
+            .then_some(KeyAction::Read)
+    }) else {
+        return;
+    };
+    let mut work = KeyWork::new(action);
+    work.account = GO_ACCOUNT;
+    if action == KeyAction::Save {
+        work.bytes = std::mem::take(&mut k.input);
+    }
+    k.busy = true;
+    match Worker::start(notify, move || key_worker(work)) {
+        Ok(w) => *running = Some(w),
+        Err(_) => finish_oc_key(s, KeyWork::failed(action)),
     }
 }

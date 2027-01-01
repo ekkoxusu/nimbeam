@@ -86,6 +86,8 @@ pub struct Prefs {
     pub resume_after_limit: bool,
     /// Whether the computer stays awake while agents run and it has mains power.
     pub keep_awake: bool,
+    /// Whether Nimbeam looks for a new version of itself once an hour.
+    pub updates: bool,
     /// The application that opens files and folders. Without one the system chooses.
     pub editor: String,
     /// The name of the file of a language, or nothing for English.
@@ -137,6 +139,7 @@ impl Default for Prefs {
             suggest: true,
             resume_after_limit: false,
             keep_awake: false,
+            updates: true,
             editor: Default::default(),
             language: Default::default(),
             proxy: Default::default(),

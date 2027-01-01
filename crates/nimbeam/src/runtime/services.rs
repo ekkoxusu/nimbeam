@@ -174,6 +174,7 @@ impl ServiceWork {
         if let Some(why) = terminals.failure.take() {
             s.notice = why
         }
+        s.shells = terminals.shells();
         let rows = terminals.services();
         if s.services != rows {
             s.services = rows;

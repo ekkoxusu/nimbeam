@@ -49,6 +49,8 @@ pub enum Call {
     File(FileJob),
     Branch,
     Folders,
+    /// Waits until the shell with this name runs nothing that began within these milliseconds.
+    Shell(String, u64),
 }
 
 #[derive(Deserialize)]

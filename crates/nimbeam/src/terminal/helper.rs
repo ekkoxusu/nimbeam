@@ -63,6 +63,8 @@ struct Tab {
     process_due: bool,
     process_recheck: bool,
     process_until: Option<Instant>,
+    entered: Option<Instant>,
+    busy: bool,
     stopping: Option<(Option<pty::Pid>, Instant)>,
 }
 
@@ -83,6 +85,8 @@ impl Tab {
             process_due: false,
             process_recheck: false,
             process_until: None,
+            entered: None,
+            busy: false,
             stopping: None,
         }
     }
@@ -361,6 +365,9 @@ impl Helper {
                 let keep = admit(&mut tab.pasting, tab.input.len(), bytes.len(), rest);
                 if keep && tab.running() && !tab.eof {
                     tab.input.extend(&bytes);
+                    if bytes.contains(&b'\r') || bytes.contains(&b'\n') {
+                        tab.entered.get_or_insert_with(Instant::now);
+                    }
                     tab.process_until = Some(Instant::now() + PROCESS_GRACE);
                     tab.process_due = true;
                     write_input(tab);
@@ -700,15 +707,23 @@ fn check_process(id: u16, tab: &mut Tab, now: Instant, messages: &mut Vec<FromHe
         return;
     };
     let found = pty.foreground();
-    let running = (found.as_ref()).is_some_and(|&(pid, _)| pid != pty.session());
+    let front = (found.as_ref()).is_some_and(|&(pid, _)| pid != pty.session());
+    let begun = |at: Instant| nimbeam_core::runs_programs(pty.session(), at.elapsed());
+    let busy = cfg!(unix) && front || tab.entered.is_some_and(begun);
     let waiting = tab.process_until.is_some_and(|until| now < until);
-    tab.process_due = std::mem::take(&mut tab.process_recheck) || running || waiting;
+    tab.process_due = std::mem::take(&mut tab.process_recheck) || front || busy || waiting;
     if let Some(found) = found
-        && tab.process.as_ref() != Some(&found)
+        && (tab.process.as_ref() != Some(&found) || tab.busy != busy)
     {
+        tab.busy = busy;
         let name = found.1.clone();
         tab.process = Some(found);
         messages.push(FromHelper::Process { tab: id, name });
+        // No name tells that the shell runs nothing.
+        if !busy {
+            let name = String::new();
+            messages.push(FromHelper::Process { tab: id, name })
+        }
     }
 }
 
@@ -927,6 +942,7 @@ pub(super) fn environment(env: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>
         b"CODEX_API_KEY",
         b"CODEX_ACCESS_TOKEN",
         b"DEEPSEEK_API_KEY",
+        b"OPENCODE_API_KEY",
     ];
     const REPLACED: &[&[u8]] = &[
         b"TERM",

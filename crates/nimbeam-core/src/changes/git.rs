@@ -173,7 +173,10 @@ fn build_shell(path: Option<&str>) -> Result<Shell, GitError> {
             let name = name.to_string_lossy();
             #[cfg(windows)]
             let name = std::borrow::Cow::<str>::Owned(name.to_ascii_uppercase());
-            !matches!(name.as_ref(), "DEEPSEEK_API_KEY" | "PATH")
+            !matches!(
+                name.as_ref(),
+                "DEEPSEEK_API_KEY" | "OPENCODE_API_KEY" | "PATH"
+            )
         })
         .collect();
     let proxy = crate::runtime::proxy_variables();

@@ -78,14 +78,13 @@ impl Translating {
     /// Starts the runs and takes their translations. Returns whether a run has ended.
     pub fn poll(&mut self, g: &mut Stage, offers: &[Models], now_ns: u64, wake: &Wake) -> bool {
         let at = g.find(self.thread);
-        let wanted = g.usage.deepseek.wanted;
+
         if !self.waiting.is_empty()
-            && at.is_some_and(|i| g.threads[i].conductor == Agent::DeepSeek)
-            && !g.usage.deepseek.available()
+            && at.is_some_and(|i| {
+                !remote::is_remote(&g.threads[i].folder)
+                    && !g.usage.key_ready(g.threads[i].conductor, wake)
+            })
         {
-            if !wanted {
-                wake.request()
-            }
             return false;
         }
         let all = std::mem::take(&mut self.waiting);

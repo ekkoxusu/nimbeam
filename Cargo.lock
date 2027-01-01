@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "nimbeam"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "async-channel",
  "cc",
@@ -1806,6 +1806,7 @@ dependencies = [
  "nimbeam-style",
  "plinth-markdown",
  "qrcodegen",
+ "ring",
  "ropey",
  "serde",
  "serde_json",
@@ -1824,7 +1825,7 @@ dependencies = [
 
 [[package]]
 name = "nimbeam-core"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "blake3",
  "getrandom 0.4.4",
@@ -1840,7 +1841,7 @@ dependencies = [
 
 [[package]]
 name = "nimbeam-git"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "libc",
  "nimbeam-locale",
@@ -1849,7 +1850,7 @@ dependencies = [
 
 [[package]]
 name = "nimbeam-link"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "cpui",
  "getrandom 0.4.4",
@@ -1864,14 +1865,14 @@ dependencies = [
 
 [[package]]
 name = "nimbeam-locale"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "nimbeam-phone"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "cpui",
  "cpui-test",
@@ -1886,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "nimbeam-relay"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "nimbeam-link",
  "nimbeam-style",
@@ -1894,14 +1895,14 @@ dependencies = [
 
 [[package]]
 name = "nimbeam-server"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "nimbeam-core",
 ]
 
 [[package]]
 name = "nimbeam-style"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "cpui",
  "nimbeam-locale",

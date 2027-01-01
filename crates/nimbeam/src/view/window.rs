@@ -490,7 +490,40 @@ fn waiting_button(ui: &mut Ui<'_>, s: &State, look: &Look) {
     on(s, r, || Msg::Timeline(TimelineMsg::Question))
 }
 
+/// The next step to a new version of Nimbeam.
+pub fn update_button(ui: &mut Ui<'_>, s: &State, look: &Look) {
+    let Some(new) = &s.updates.found else { return };
+    let version = &new.version;
+    let (icon, label) = match &s.updates.step {
+        UpdateStep::Loading(level) => {
+            let percent = (level * 100.) as u32;
+            let label = t!(
+                "Downloading Nimbeam {version}, {percent}%",
+                version,
+                percent
+            );
+            return spinner(ui, look, 14., ACCENT, &label);
+        }
+        UpdateStep::Ready(_) if s.updates.later => (
+            "arrow.clockwise",
+            t!("Restarts when everything has finished").into(),
+        ),
+        UpdateStep::Ready(_) => ("arrow.clockwise", t!("Restart to update").into()),
+        _ if new.place.is_none() => (
+            "square.and.arrow.down",
+            t!("Nimbeam {version} is available", version),
+        ),
+        _ => (
+            "square.and.arrow.down",
+            t!("Update to Nimbeam {version}", version),
+        ),
+    };
+    let r = toggle(ui, look, icon, &label, false, ACCENT);
+    on(s, r, || Msg::Updates(UpdateMsg::Go))
+}
+
 fn settings_button(ui: &mut Ui<'_>, s: &State, look: &Look) {
+    update_button(ui, s, look);
     let r = icon_button(ui, look, "gearshape", t!("Settings"));
     on(s, r, || {
         Msg::Preference(Preference::Show(s.settings_section()))

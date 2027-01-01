@@ -7,7 +7,6 @@ use cpui::{Response, Sizing, Ui};
 use nimbeam_core::ThreadSize;
 use nimbeam_locale::t;
 
-pub const VERSION: &str = "0.1.0";
 pub fn sections(
     ui: &mut Ui<'_>,
     look: &Look,
@@ -491,9 +490,28 @@ pub fn confirm_popup(
     ui: &mut Ui<'_>,
     look: &Look,
     title: &str,
-    (accept, tone): (&str, Tone),
+    accept: (&str, Tone),
     warning: &str,
 ) -> Option<bool> {
+    choice_popup(ui, look, title, accept, warning, None).map(|answer| answer == Answer::Accept)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Answer {
+    Cancel,
+    Accept,
+    Other,
+}
+
+/// Asks with a way between the two answers.
+pub fn choice_popup(
+    ui: &mut Ui<'_>,
+    look: &Look,
+    title: &str,
+    (accept, tone): (&str, Tone),
+    warning: &str,
+    other: Option<&str>,
+) -> Option<Answer> {
     let (w, h) = ui.window_size();
     let dismiss = outside_dialog(ui, look);
     let width = 344.;
@@ -528,11 +546,14 @@ pub fn confirm_popup(
                 if ui.local_mut("begin", || true, std::mem::take) {
                     ui.focus(&cancel)
                 }
+                let other = other.is_some_and(|label| chip(ui, look, label, |_| {}).clicked());
                 let ok = main_button(ui, look, accept, tone);
                 if dismiss || cancel.clicked() {
-                    Some(false)
+                    Some(Answer::Cancel)
+                } else if other {
+                    Some(Answer::Other)
                 } else if ok.clicks() == 1 {
-                    Some(true)
+                    Some(Answer::Accept)
                 } else {
                     None
                 }

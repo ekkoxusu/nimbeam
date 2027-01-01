@@ -91,11 +91,9 @@ pub fn suggest(
             .find(|&&id| g.unsuggested.contains(&id) && !g.busy(id))
         && let Some(i) = g.find(id)
     {
-        let wanted = g.usage.deepseek.wanted;
-        if g.threads[i].conductor == Agent::DeepSeek && !g.usage.deepseek.available() {
-            if !wanted {
-                wake.request()
-            }
+        if !remote::is_remote(&g.threads[i].folder)
+            && !g.usage.key_ready(g.threads[i].conductor, wake)
+        {
             return None;
         }
         g.unsuggested.remove(&id);

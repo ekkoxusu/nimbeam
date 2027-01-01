@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 use winc_pty::protocol::{Attrs, Cursor, Frame, Line, Modes, Size};
 use winc_pty::width::cells;
 
+use crate::runtime::Worker;
+
 /// 看回滚时在可见范围上下各多缓存几屏的历史行（屏）。
 const CACHE_SCREENS: usize = 2;
 
@@ -54,6 +56,14 @@ pub struct TermTab {
     pub keyboard: u8,
     pub title: String,
     pub process: String,
+    /// Whether a program other than the shell runs.
+    pub busy: bool,
+    /// The name of a shell on a host that tells what runs in it.
+    pub shell: Option<String>,
+    /// When the first command line was entered.
+    pub entered: Option<Instant>,
+    /// A question to the host about the shell, and whether another line was entered since.
+    pub watch: Option<(Worker<Option<bool>>, bool)>,
     pub ended: Option<TabEnd>,
     pub typed: bool,
     pub size: Size,
@@ -93,6 +103,10 @@ impl TermTab {
             keyboard: 0,
             title: String::new(),
             process: String::new(),
+            busy: false,
+            shell: None,
+            entered: None,
+            watch: None,
             ended: None,
             typed: false,
             size,

@@ -145,6 +145,7 @@ pub fn settings_overlay(ui: &mut Ui<'_>, s: &State, look: &Look) {
         n => t!("{n} programs are still running and will be stopped.", n),
     };
     let running = match what {
+        Confirmation::Update => programs(s.running_programs(None)),
         Confirmation::Quit => {
             let mut text = programs(s.running_programs(None));
             if s.cue_waits() {
@@ -205,6 +206,11 @@ pub fn settings_overlay(ui: &mut Ui<'_>, s: &State, look: &Look) {
         Confirmation::Quit if working => {
             (t!("Quit and stop running agents?"), t!("Quit"), &*running)
         }
+        Confirmation::Update => (
+            t!("Restart and stop what is running?"),
+            t!("Restart"),
+            &*running,
+        ),
         Confirmation::Quit => (t!("Quit Nimbeam?"), t!("Quit"), &*running),
         Confirmation::Unsaved => (t!("Quit without saving?"), t!("Quit"), &*running),
         Confirmation::Store => (t!("Move conversations?"), t!("Move"), &*running),
@@ -243,11 +249,12 @@ pub fn settings_overlay(ui: &mut Ui<'_>, s: &State, look: &Look) {
         | Confirmation::Bypass => FAULT,
         _ => INK,
     };
-    if let Some(ok) = confirm_popup(ui, look, title, (accept, tone), warning) {
-        s.send(if ok {
-            Msg::Preference(Preference::Confirm(what))
-        } else {
-            Msg::Dismiss
+    let later = (what == Confirmation::Update).then(|| t!("When finished"));
+    if let Some(answer) = choice_popup(ui, look, title, (accept, tone), warning, later) {
+        s.send(match answer {
+            Answer::Accept => Msg::Preference(Preference::Confirm(what)),
+            Answer::Other => Msg::Updates(UpdateMsg::Later),
+            Answer::Cancel => Msg::Dismiss,
         });
     }
 }
@@ -756,6 +763,51 @@ fn storage_page(ui: &mut Ui<'_>, s: &State, look: &Look) {
         });
 }
 
+fn update_rows(ui: &mut Ui<'_>, s: &State, look: &Look) {
+    let u = &s.updates;
+    let label = match &u.found {
+        _ if !u.problem.is_empty() => u.problem.clone(),
+        _ if u.later => t!("Restarts when everything has finished").into(),
+        Some(new) => t!("Nimbeam {version} is available", version = new.version),
+        None if u.looked => t!("Nimbeam is up to date").into(),
+        None => t!("Updates").into(),
+    };
+    setting_row(ui, look, &label, |ui| {
+        if u.found.is_some() {
+            let r = icon_button(ui, look, "arrow.up.right", t!("What's new"));
+            on(s, r, || Msg::Updates(UpdateMsg::Page))
+        }
+        match &u.step {
+            UpdateStep::Looking => spinner(ui, look, 14., SOFT, t!("Checking")),
+            UpdateStep::Loading(level) => {
+                let level = ui.animate("update", *level);
+                level_bar(ui, look, Some(level), ACCENT, BAR_W);
+            }
+            UpdateStep::Ready(_) => {
+                let r = chip(ui, look, t!("Restart"), |_| {});
+                on(s, r, || Msg::Updates(UpdateMsg::Go))
+            }
+            UpdateStep::Idle => {
+                let r = icon_button(ui, look, "arrow.clockwise", t!("Check now"));
+                on(s, r, || Msg::Updates(UpdateMsg::Look));
+                if u.found.as_ref().is_some_and(|new| new.place.is_some()) {
+                    let r = chip(ui, look, t!("Update"), |_| {});
+                    on(s, r, || Msg::Updates(UpdateMsg::Go))
+                }
+            }
+        }
+    });
+    let hourly = s.settings.prefs.updates;
+    setting_switch(
+        ui,
+        s,
+        look,
+        t!("Check for updates every hour"),
+        hourly,
+        || Preference::Updates,
+    );
+}
+
 fn about_rows(ui: &mut Ui<'_>, s: &State, look: &Look) {
     setting_row(ui, look, NAME, |ui| {
         digits(ui, look, VERSION, 13., Face::Medium, SOFT);
@@ -763,6 +815,8 @@ fn about_rows(ui: &mut Ui<'_>, s: &State, look: &Look) {
     ui.row().w_fill().px(8).pb(6).children(|ui| {
         ink(ui, look, tr(TAGLINE), 13., Face::Regular, SOFT, false).w_fill();
     });
+    menu_rule(ui, look);
+    update_rows(ui, s, look);
     menu_rule(ui, look);
     setting_row(ui, look, t!("Data folder"), |ui| {
         let r = icon_button(ui, look, "folder", tr(crate::REVEAL));

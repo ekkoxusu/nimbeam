@@ -167,6 +167,11 @@
           "default": false,
           "description": "Keep the computer awake while agents work and it is plugged in."
         },
+        "updates": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ask GitHub for a new version of Nimbeam once an hour."
+        },
         "badge": {
           "type": "boolean",
           "default": true,

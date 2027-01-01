@@ -40,6 +40,14 @@ int32_t nimbeam_keys(uint32_t op, const uint8_t *account, uint64_t n,
             }
             return status_code(status);
         }
+        if (op == 3) {
+            query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
+            query[(__bridge id)kSecReturnAttributes] = @YES;
+            CFTypeRef result = NULL;
+            OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+            if (result) CFRelease(result);
+            return status_code(status);
+        }
         if (op != 0) return -6;
         query[(__bridge id)kSecReturnData] = @YES;
         query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;

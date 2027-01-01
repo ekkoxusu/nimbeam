@@ -129,7 +129,7 @@ impl Aside {
     ) -> std::io::Result<Self> {
         let mut stage = Stage::default();
         stage.threads.push(Thread::new(job.seat.thread, "", setup));
-        let player = start(job, &g.usage.deepseek, &mut g.resting, wake)?;
+        let player = start(job, &g.usage, &mut g.resting, wake)?;
         Ok(Self {
             stage,
             player,
@@ -184,12 +184,13 @@ pub fn write_titles(
     now_ns: u64,
     wake: &Wake,
 ) -> Option<u64> {
-    let wanted = g.usage.deepseek.wanted;
     for id in std::mem::take(&mut g.untitled) {
         let Some(i) = g.find(id).filter(|&i| g.threads[i].untitled()) else {
             continue;
         };
-        if g.threads[i].conductor == Agent::DeepSeek && !g.usage.deepseek.available() {
+        if !remote::is_remote(&g.threads[i].folder)
+            && !g.usage.key_ready(g.threads[i].conductor, wake)
+        {
             g.untitled.push(id)
         } else {
             let title = g.threads[i].title.clone();
@@ -204,9 +205,7 @@ pub fn write_titles(
             }))
         }
     }
-    if !wanted && g.usage.deepseek.wanted {
-        wake.request()
-    }
+
     let over = running.extract_if(.., |r| r.run.over(now_ns, wake));
     for r in over.collect::<Vec<_>>() {
         let title = r.run.end(g, now_ns, wake).map(|reply| clean(&reply));

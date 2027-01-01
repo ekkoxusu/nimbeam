@@ -28,6 +28,16 @@ mod mac {
             _ => return 1,
         };
         let mut work = KeyWork::new(action);
+        if let Some(name) = std::env::args_os().nth(3) {
+            let Some(account) = [GO_ACCOUNT]
+                .into_iter()
+                .chain([nimbeam_core::DEEPSEEK_VARIABLE])
+                .find(|&a| name == a)
+            else {
+                return 1;
+            };
+            work.account = account;
+        }
         work.bytes.reserve_exact(4097);
         if io::stdin()
             .lock()
@@ -39,7 +49,8 @@ mod mac {
         {
             return 1;
         }
-        let result = key_work(work, native_access);
+        let account = work.account;
+        let result = key_work(work, |op, data| native_access(account, op, data));
         match result.error {
             Some(CredentialError::AccessDenied) => 2,
             Some(CredentialError::InvalidSecret) => 3,
@@ -61,7 +72,7 @@ mod mac {
         let mut reply = KeyWork::new(work.action);
         let mut exchange = || -> io::Result<Option<i32>> {
             let mut child = Command::new(std::env::current_exe()?)
-                .args([KEY_HELPER, op])
+                .args([KEY_HELPER, op, work.account])
                 .env_clear()
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())

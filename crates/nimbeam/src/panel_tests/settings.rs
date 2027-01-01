@@ -217,3 +217,30 @@ fn the_api_field_keeps_text_out_of_the_view_and_the_draft_and_wipes_it_on_escape
     escape(&mut s);
     assert!(s.keys.input_len() == 0 && s.popup.is_none() && s.in_settings);
 }
+
+#[test]
+fn the_go_key_popup_moves_focus_and_wipes_like_the_deepseek_key_popup() {
+    let mut s = sample();
+    s.in_settings = true;
+    s.page.section = Section::Agents;
+    s.popup = Some(Agent::OpenCode);
+    finish_oc_key(&mut s, KeyWork::new(KeyAction::Read));
+    assert!(s.meters.go_key.status == KeyStatus::Missing);
+    s.update(Msg::Meter(MeterMsg::OpenCodeKey(KeyMsg::Edit)));
+    assert_eq!(s.focus, Some(Focus::Menu("field")));
+    s.update(Msg::Meter(MeterMsg::OpenCodeKey(KeyMsg::Type(
+        b"private".to_vec(),
+    ))));
+    assert!(s.meters.go_key.input_len() == 7 && s.composer.text().is_empty());
+    let mut stored = KeyWork::new(KeyAction::Read);
+    stored.bytes = b"stored".to_vec();
+    finish_oc_key(&mut s, stored);
+    assert!(s.meters.go_key.status == KeyStatus::Stored);
+    s.update(Msg::Meter(MeterMsg::OpenCodeKey(KeyMsg::Ask)));
+    assert_eq!(s.focus, Some(Focus::Menu("cancel")));
+    s.update(Msg::Meter(MeterMsg::OpenCodeKey(KeyMsg::Cancel)));
+    assert_eq!(s.focus, Some(Focus::Menu("remove")));
+    s.update(Msg::Meter(MeterMsg::OpenCodeKey(KeyMsg::Ask)));
+    s.update(Msg::Meter(MeterMsg::OpenCodeKey(KeyMsg::Delete)));
+    assert!(s.meters.go_key.action == Some(KeyAction::Delete));
+}

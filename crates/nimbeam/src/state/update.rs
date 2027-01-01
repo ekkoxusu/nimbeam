@@ -71,6 +71,7 @@ pub enum Msg {
     Phones(PhonesMsg),
     Remotes(RemotesMsg),
     Custom(CustomMsg),
+    Updates(UpdateMsg),
     Review(ReviewMsg),
     Inspect(Inspect),
     OpenFile(String),
@@ -267,6 +268,7 @@ impl State {
             MoveFocus(target) => self.focus(target),
             Keys(a) => update_keys(self, a),
             Meter(a) => meter_update(self, a),
+            Updates(a) => update_release(self, a),
             New => {
                 if self.composer.drafts.unreadable {
                     self.notice = t!("Drafts could not be read. Changes will not be saved.").into()
@@ -512,6 +514,12 @@ impl State {
                 }
             }
             Look | Tick | ConfigChanged => {}
+        }
+        if !self.go_key_popup()
+            && self.meters.go_key.input_len() > 0
+            && self.meters.go_key.action != Some(KeyAction::Save)
+        {
+            wipe(&mut self.meters.go_key.input);
         }
         if !self.key_popup() && self.keys.status != KeyStatus::Unknown {
             self.keys.dismiss()

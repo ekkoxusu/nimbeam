@@ -60,6 +60,7 @@
     "notify_pulls": false,
     "resume_after_limit": true,
     "keep_awake": true,
+    "updates": false,
     "badge": false,
     "phones": true,
     "relay": true,

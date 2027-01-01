@@ -19,7 +19,7 @@ pub fn continuation_ready(s: &mut State, i: usize, k: usize, due: u64) -> bool {
         s.notice = t!("The cued agent is unavailable.").into();
         return false;
     }
-    if !m.can_read() {
+    if !m.can_read() || !s.stage.usage.show_usage(m.agent) {
         return true;
     }
     let usage = &mut s.stage.usage;

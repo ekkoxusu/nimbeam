@@ -276,6 +276,20 @@ jobs:
           pattern: package-*
           path: out
           merge-multiple: true
+      # Nimbeam only installs packages that this key has signed for their version.
+      - name: Sign
+        env:
+          KEY: ${{ secrets.RELEASE_KEY }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          : "${KEY:?The secret RELEASE_KEY is missing}"
+          (cd out && sha256sum -- *) > "$RUNNER_TEMP/sums"
+          { echo "$TAG"; cat "$RUNNER_TEMP/sums"; } > out/SHA256SUMS
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/key"
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key" -in out/SHA256SUMS -out out/SHA256SUMS.sig
+          rm "$RUNNER_TEMP/key"
+          perl -ne 'chomp; print pack "H*", "302a300506032b6570032100$_"' crates/nimbeam/assets/release.pub > "$RUNNER_TEMP/public"
+          openssl pkeyutl -verify -pubin -keyform DER -inkey "$RUNNER_TEMP/public" -rawin -in out/SHA256SUMS -sigfile out/SHA256SUMS.sig
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
