@@ -101,7 +101,9 @@ pub fn open_sign_in(m: Member, dir: &str, now_ns: u64, wake: &Wake) -> Option<Er
         &(account_lines(m) + &proxy_lines()),
     );
     let mut cmd = Command::new("/bin/sh");
-    cmd.env_remove(DEEPSEEK_VARIABLE).args(["-c", r#"mkdir -p "$1" && cd "$1/.." && printf '%s' "$2" > sign-in.command && chmod 700 sign-in.command && exec /usr/bin/open sign-in.command"#, "sh", dir, &script]);
+    cmd.env_remove(DEEPSEEK_VARIABLE)
+        .env_remove(GO_VARIABLE)
+        .args(["-c", r#"mkdir -p "$1" && cd "$1/.." && printf '%s' "$2" > sign-in.command && chmod 700 sign-in.command && exec /usr/bin/open sign-in.command"#, "sh", dir, &script]);
     run_errand(m, Purpose::SignIn, cmd, now_ns, wake)
 }
 

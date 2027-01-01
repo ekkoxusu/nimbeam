@@ -35,9 +35,14 @@ fn usage_keys_are_independent_and_survive_wiping_only_as_presence() {
     u.go_key.finish();
     assert!(u.go_key.value().is_empty());
     assert!(u.show_usage(Agent::OpenCode) && !u.show_usage(Agent::DeepSeek));
+    assert!(!u.key_ready(Agent::OpenCode, &wake) && u.go_key.wanted);
     u.go_key.received(&mut vec![]);
+    assert!(u.key_ready(Agent::OpenCode, &wake) && !u.go_key.wanted);
     u.deepseek.environment = b"other-fixture".to_vec();
     assert!(!u.show_usage(Agent::OpenCode) && u.show_usage(Agent::DeepSeek));
+    assert!(!u.key_ready(Agent::DeepSeek, &wake) && u.deepseek.wanted);
+    u.deepseek.received(&mut vec![]);
+    assert!(u.key_ready(Agent::DeepSeek, &wake) && !u.deepseek.wanted);
     assert!(u.show_usage(Agent::Claude));
 }
 

@@ -225,13 +225,18 @@ fn account_row(ui: &mut Ui<'_>, s: &State, look: &Look, m: Member, several: bool
                         let sign = icon_button(ui, look, "person.crop.circle", &label);
                         claim(ui, s, &sign, Focus::Menu("sign"));
                         on(s, sign, || Msg::SignIn(m));
-                        if m.agent == Agent::DeepSeek
-                            && s.keys.status != KeyStatus::Unknown
-                            && !s.keys.busy
+                        let (keys, environment) = if m.agent == Agent::OpenCode {
+                            (&s.meters.go_key, &s.stage.usage.go_key.environment)
+                        } else {
+                            (&s.keys, &s.stage.usage.deepseek.environment)
+                        };
+                        if matches!(m.agent, Agent::DeepSeek | Agent::OpenCode)
+                            && keys.status != KeyStatus::Unknown
+                            && !keys.busy
                             && sign.focused()
                             && pressed(ui, s, "menu_next")
                         {
-                            s.send(Msg::MoveFocus(Focus::Menu(key_target(s))));
+                            s.send(Msg::MoveFocus(Focus::Menu(keys.target(environment))));
                         }
                     } else if several {
                         ui.row().size(28, 1).children(|_| {});
@@ -282,16 +287,6 @@ fn key_place() -> &'static str {
         t!("In Credential Manager")
     } else {
         t!("In Secret Service")
-    }
-}
-
-fn key_target(s: &State) -> &'static str {
-    match s.keys.status {
-        KeyStatus::Unavailable => "sign",
-        _ if s.keys.confirming => "cancel",
-        KeyStatus::Stored => "remove",
-        _ if !s.keys.editing && !s.stage.usage.deepseek.environment.is_empty() => "edit",
-        _ => "field",
     }
 }
 

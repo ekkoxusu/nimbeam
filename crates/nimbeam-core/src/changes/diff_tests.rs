@@ -34,7 +34,9 @@ impl Drop for TempDir {
 pub(super) fn test_git(dir: &str) -> Repository {
     let vars = env::vars_os()
         .filter(|(name, _)| {
-            !name.to_string_lossy().starts_with("GIT_") && name != "DEEPSEEK_API_KEY"
+            let name = name.to_string_lossy();
+            !name.starts_with("GIT_")
+                && !matches!(name.as_ref(), "DEEPSEEK_API_KEY" | "OPENCODE_API_KEY")
         })
         .collect();
     let git = Git::find(&Shell::with_vars(vars))

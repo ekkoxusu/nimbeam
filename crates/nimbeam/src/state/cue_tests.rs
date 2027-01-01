@@ -138,3 +138,27 @@ fn a_due_cue_waits_for_the_connection_to_its_host() -> Result {
     assert_eq!(s.stage.threads[0].cues[0].trigger, Trigger::Missed(7));
     Ok(())
 }
+
+#[test]
+fn an_opencode_continuation_without_a_go_key_does_not_wait_for_usage() {
+    let mut s = sample();
+    let member = Member {
+        agent: Agent::OpenCode,
+        account: 0,
+    };
+    s.setup.choose(member);
+    s.stage.available = vec![member];
+    let t = &mut s.stage.threads[0];
+    t.conductor = Agent::OpenCode;
+    let setup = t.setup();
+    t.cues.push(Cue {
+        id: 1,
+        setup,
+        trigger: Trigger::Instant(0),
+        fault: Some(0),
+        ..Default::default()
+    });
+    assert!(!s.stage.usage.show_usage(Agent::OpenCode));
+    assert!(continuation_ready(&mut s, 0, 0, 0));
+    assert!(s.stage.usage.waiting.is_empty());
+}

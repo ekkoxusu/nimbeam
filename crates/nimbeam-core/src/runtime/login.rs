@@ -117,7 +117,8 @@ pub fn poll_login(
                 "printf '\\n{PATH_BEGIN}\\n' && /usr/bin/printenv PATH && printf '{PATH_END}\\n\\000' && /usr/bin/env -0 || /usr/bin/printenv || true"
             );
             cmd.args(["-ilc", &read])
-                .env_remove(crate::DEEPSEEK_VARIABLE);
+                .env_remove(crate::DEEPSEEK_VARIABLE)
+                .env_remove(crate::GO_VARIABLE);
             #[cfg(unix)]
             leave_terminal(&mut cmd);
             let child = Process::spawn(

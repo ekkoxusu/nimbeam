@@ -57,6 +57,7 @@ pub(crate) fn setup_command(command: &str, copy: &str, origin: &str) -> Command 
     let mut cmd = shell(command);
     cmd.current_dir(copy)
         .env_remove(crate::DEEPSEEK_VARIABLE)
+        .env_remove(crate::GO_VARIABLE)
         .env(ORIGIN_VARIABLE, origin);
     super::use_proxy(&mut cmd);
     cmd

@@ -167,15 +167,6 @@ fn key_worker(work: KeyWork) -> KeyWork {
         key_work(work, |op, data| native_access(account, op, data))
     }
 }
-fn key_target(s: &State) -> &'static str {
-    match s.keys.status {
-        KeyStatus::Unavailable => "sign",
-        _ if s.keys.confirming => "cancel",
-        KeyStatus::Stored => "remove",
-        _ if !s.keys.editing && !s.stage.usage.deepseek.environment.is_empty() => "edit",
-        _ => "field",
-    }
-}
 pub fn paste_key(s: &mut State, ui: &cpui::Ui<'_>) {
     if !s.key_popup() {
         s.keys.dismiss()
@@ -202,7 +193,9 @@ pub fn poll_keys(s: &mut State, running: &mut Option<Worker<KeyWork>>, notify: &
         *running = None;
         finish_key(s, work);
         if open {
-            s.focus = Some(Focus::Menu(key_target(s)))
+            s.focus = Some(Focus::Menu(
+                s.keys.target(&s.stage.usage.deepseek.environment),
+            ))
         }
     }
     if s.keys.action.is_none()
@@ -244,6 +237,11 @@ pub fn poll_go_key(s: &mut State, running: &mut Option<Worker<KeyWork>>, notify:
         };
         *running = None;
         finish_oc_key(s, work);
+        if open {
+            s.focus = Some(Focus::Menu(
+                s.meters.go_key.target(&s.stage.usage.go_key.environment),
+            ))
+        }
     }
     let k = &mut s.meters.go_key;
     if !open && !s.stage.usage.go_key.wanted && k.action.is_none() {

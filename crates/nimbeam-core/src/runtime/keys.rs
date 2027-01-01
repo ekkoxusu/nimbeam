@@ -6,6 +6,8 @@ pub const DEEPSEEK_VARIABLE: &str = "DEEPSEEK_API_KEY";
 pub struct AgentKey {
     /// Remember presence after the secret is wiped at the end of the frame.
     pub saved: bool,
+    /// Whether the store answered, so a missing key is not read again for every run.
+    pub checked: bool,
     pub environment: Vec<u8>,
     pub stored: Vec<u8>,
     pub ready: bool,
@@ -36,6 +38,9 @@ impl crate::Usage {
             crate::Agent::OpenCode => &mut self.go_key,
             _ => return true,
         };
+        if valid_token(&key.stored) || (key.checked && !key.saved) {
+            return true;
+        }
         let wanted = key.wanted;
         let ready = key.available();
         if !ready && !wanted {
@@ -61,6 +66,7 @@ impl AgentKey {
     pub fn received(&mut self, bytes: &mut Vec<u8>) {
         self.finish();
         self.saved = !bytes.is_empty();
+        self.checked = true;
         self.stored = std::mem::take(bytes);
         self.wanted = false;
         self.ready = true;

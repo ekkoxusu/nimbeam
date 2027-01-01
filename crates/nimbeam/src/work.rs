@@ -836,6 +836,7 @@ impl Work {
         }
         self.config = None;
         s.keys.input.fill(0);
+        s.meters.go_key.input.fill(0);
         s.stage.usage.deepseek.environment.fill(0);
         s.stage.usage.go_key.environment.fill(0);
         self.models = None;
@@ -873,6 +874,9 @@ impl Work {
             let _ = nimbeam_core::keep_notice(fault);
         }
         if let Some(mut work) = self.keys.take().and_then(Worker::finish) {
+            work.bytes.fill(0)
+        }
+        if let Some(mut work) = self.go_worker.take().and_then(Worker::finish) {
             work.bytes.fill(0)
         }
     }

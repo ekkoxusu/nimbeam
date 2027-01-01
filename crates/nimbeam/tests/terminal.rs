@@ -48,6 +48,7 @@ fn clean_env(home: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
         (b"ANTHROPIC_API_KEY".to_vec(), b"sk-ant-secret".to_vec()),
         (b"OPENAI_API_KEY".to_vec(), b"sk-openai-secret".to_vec()),
         (b"DEEPSEEK_API_KEY".to_vec(), b"sk-deepseek-secret".to_vec()),
+        (b"OPENCODE_API_KEY".to_vec(), b"sk-opencode-secret".to_vec()),
     ];
     if let Some(user) = std::env::var_os("USER") {
         env.push((b"USER".to_vec(), user.as_encoded_bytes().to_vec()));
